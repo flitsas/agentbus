@@ -124,10 +124,13 @@ Se comprueba cada vez que abres un cliente desde la terminal y cada vez que arra
 
 Los clientes que descartaste con `install --clients` no se tocan. Las configuraciones se escriben de forma atómica, así que un cliente nunca lee un archivo a medias.
 
-**Actualización automática:** al abrir un cliente, agentbus comprueba en segundo plano si hay un release más nuevo (cada 15 minutos, y solo pide la etiqueta, así que es una llamada ligera). Si lo hay, lo descarga, verifica su suma SHA-256, reemplaza el binario y vuelve a aplicar la instalación. Nunca baja de versión ni retrasa al cliente que se está abriendo. El resultado queda en `~/.agentbus/update.log` y en `agentbus doctor`. En repos privados usa la sesión de `gh` de cada persona. Con la actualización desactivada (`AGENTBUS_NO_AUTOUPDATE=1`) no instala nada, pero sigue comprobando y `agentbus doctor` te avisa cuando haya una versión nueva para que actualices con `agentbus update`. El intervalo se cambia con `AGENTBUS_UPDATE_INTERVAL` (p. ej. `1h`).
+**Actualización automática:** al abrir un cliente, agentbus comprueba en segundo plano si hay un release más nuevo (cada 15 minutos, y solo pide la etiqueta, así que es una llamada ligera). Si lo hay, lo descarga, verifica su suma SHA-256, reemplaza el binario y vuelve a aplicar la instalación. Nunca baja de versión ni retrasa al cliente que se está abriendo. El resultado queda en `~/.agentbus/update.log` y en `agentbus doctor`. En repos privados usa la sesión de `gh` de cada persona.
+
+Cada cuánto se comprueba se elige con `agentbus autoupdate` (menú interactivo) o directamente: `agentbus autoupdate 30m` (15m, 30m, 1h, 3h, 6h, 24h o cualquier duración) y `agentbus autoupdate off` para actualizar solo a mano. La elección se guarda en `~/.agentbus/config.json` y las variables `AGENTBUS_UPDATE_INTERVAL` y `AGENTBUS_NO_AUTOUPDATE=1` tienen prioridad sobre ella. Con la actualización desactivada no se instala nada, pero se sigue comprobando y `agentbus doctor` avisa cuando hay una versión nueva, para actualizar con `agentbus update`.
 
 Mantenimiento:
 - `agentbus update` actualiza ya al último release.
+- `agentbus autoupdate` elige cada cuánto se actualiza solo (15m–24h, u `off`).
 - `agentbus clean [--days 30]` borra ya los mensajes leídos con más de esos días y los agentes cerrados (`--days 0`: todos los leídos; `--all`: también los pendientes sin leer).
 - `agentbus doctor` revisa que todo esté en orden.
 - `agentbus uninstall` deshace la instalación. Tus skills y agentes quedan como copias reales en cada cliente.

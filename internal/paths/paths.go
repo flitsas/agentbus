@@ -62,6 +62,27 @@ func readConfig() map[string]any {
 	return m
 }
 
+// ConfigGet devuelve una clave de primer nivel de config.json (nil si no está).
+func ConfigGet(key string) any { return readConfig()[key] }
+
+// ConfigSet guarda una clave de primer nivel en config.json (nil la borra).
+func ConfigSet(key string, value any) error {
+	m := readConfig()
+	if value == nil {
+		delete(m, key)
+	} else {
+		m[key] = value
+	}
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(Home(), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(ConfigPath(), append(data, '\n'), 0o600)
+}
+
 // HasOwnLibrarySetting indica si un sistema tiene una entrada propia (no "default").
 func HasOwnLibrarySetting(goos string) bool {
 	if v, ok := readConfig()["library"].(map[string]any); ok {
@@ -90,9 +111,8 @@ func LibrarySetting(goos string) string {
 // SetLibrarySetting guarda la ruta de la biblioteca para un sistema operativo
 // ("linux", "darwin", "windows") o para todos ("default"). Una ruta vacía la quita.
 func SetLibrarySetting(goos, value string) error {
-	m := readConfig()
 	lib := map[string]any{}
-	switch v := m["library"].(type) {
+	switch v := readConfig()["library"].(type) {
 	case string:
 		lib["default"] = v
 	case map[string]any:
@@ -104,18 +124,9 @@ func SetLibrarySetting(goos, value string) error {
 		lib[goos] = value
 	}
 	if len(lib) == 0 {
-		delete(m, "library")
-	} else {
-		m["library"] = lib
+		return ConfigSet("library", nil)
 	}
-	data, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(Home(), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(ConfigPath(), append(data, '\n'), 0o600)
+	return ConfigSet("library", lib)
 }
 
 var envRe = regexp.MustCompile(`\{env:([A-Za-z_][A-Za-z0-9_]*)\|([^}]*)\}`)

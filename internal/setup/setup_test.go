@@ -13,6 +13,7 @@ import (
 	"agentbus/internal/bus"
 	"agentbus/internal/cfgfile"
 	"agentbus/internal/clients"
+	"agentbus/internal/paths"
 )
 
 func fakeHome(t *testing.T) string {
@@ -449,5 +450,63 @@ func TestUpdateCheckInterval(t *testing.T) {
 	t.Setenv("AGENTBUS_UPDATE_INTERVAL", "no es una duración")
 	if got := updateCheckInterval(); got != UpdateInterval {
 		t.Fatalf("valor inválido debería dejar el defecto, = %v", got)
+	}
+}
+
+func TestUpdateSettingFromConfig(t *testing.T) {
+	fakeHome(t)
+	t.Setenv("AGENTBUS_NO_AUTOUPDATE", "") // TestMain la activa para la suite
+	if got := updateCheckInterval(); got != UpdateInterval {
+		t.Fatalf("sin configurar = %v", got)
+	}
+	if off, _ := updateOff(); off {
+		t.Fatal("no debería estar desactivada por defecto")
+	}
+	// La configuración fija el intervalo.
+	if err := SetUpdateSetting(3*time.Hour, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := updateCheckInterval(); got != 3*time.Hour {
+		t.Fatalf("con config = %v", got)
+	}
+	// La variable de entorno tiene prioridad sobre la configuración.
+	t.Setenv("AGENTBUS_UPDATE_INTERVAL", "30m")
+	if got := updateCheckInterval(); got != 30*time.Minute {
+		t.Fatalf("la variable debería ganar a la config, = %v", got)
+	}
+	// Desactivar por configuración.
+	t.Setenv("AGENTBUS_UPDATE_INTERVAL", "")
+	if err := SetUpdateSetting(0, true); err != nil {
+		t.Fatal(err)
+	}
+	off, byEnv := updateOff()
+	if !off || byEnv {
+		t.Fatalf("updateOff = %v, %v; esperado true, false", off, byEnv)
+	}
+	// Y vuelta a un intervalo: queda activada.
+	if err := SetUpdateSetting(time.Hour, false); err != nil {
+		t.Fatal(err)
+	}
+	if off, _ := updateOff(); off {
+		t.Fatal("debería quedar activada al fijar un intervalo")
+	}
+	// El archivo queda legible.
+	data, _ := os.ReadFile(paths.ConfigPath())
+	if !strings.Contains(string(data), `"interval": "1h0m0s"`) {
+		t.Fatalf("config.json = %s", data)
+	}
+}
+
+func TestParseUpdateInterval(t *testing.T) {
+	if _, off, err := ParseUpdateInterval("off"); err != nil || !off {
+		t.Fatal("off debería desactivar")
+	}
+	if d, off, err := ParseUpdateInterval("1h"); err != nil || off || d != time.Hour {
+		t.Fatal("1h debería dar una hora activada")
+	}
+	for _, bad := range []string{"", "30s", "nada"} {
+		if _, _, err := ParseUpdateInterval(bad); err == nil {
+			t.Errorf("%q debería ser inválido", bad)
+		}
 	}
 }

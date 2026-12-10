@@ -280,9 +280,37 @@ func updatePossible() bool {
 	return UpdateRepo() != "" && Build.Version != "" && Build.Version != "dev"
 }
 
+// La configuración de actualización se guarda en ~/.agentbus/config.json,
+// clave "update": {"interval": "1h"} o {"disabled": true} (ver `agentbus
+// autoupdate`). Las variables AGENTBUS_UPDATE_INTERVAL y
+// AGENTBUS_NO_AUTOUPDATE tienen prioridad sobre el archivo.
+func updateConfig() map[string]any {
+	m, _ := paths.ConfigGet("update").(map[string]any)
+	return m
+}
+
+func updateConfigDisabled() bool {
+	b, _ := updateConfig()["disabled"].(bool)
+	return b
+}
+
+func updateConfigInterval() string {
+	s, _ := updateConfig()["interval"].(string)
+	return s
+}
+
+// updateOff: la persona desactivó la actualización automática (por variable de
+// entorno o por configuración). byEnv indica que fue por AGENTBUS_NO_AUTOUPDATE.
+func updateOff() (disabled, byEnv bool) {
+	if os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "" {
+		return true, true
+	}
+	return updateConfigDisabled(), false
+}
+
 // UpdateInterval: cada cuánto se comprueba si hay una versión nueva (solo se
 // pide la etiqueta; la descarga, que es lo pesado, ocurre solo si la hay).
-// AGENTBUS_UPDATE_INTERVAL lo cambia (p. ej. "1h", "5m").
+// Se cambia con `agentbus autoupdate` o con AGENTBUS_UPDATE_INTERVAL.
 const UpdateInterval = 15 * time.Minute
 
 func updateCheckInterval() time.Duration {
@@ -291,7 +319,42 @@ func updateCheckInterval() time.Duration {
 			return d
 		}
 	}
+	if v := updateConfigInterval(); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
 	return UpdateInterval
+}
+
+// UpdateSetting devuelve el intervalo de comprobación efectivo y si la
+// actualización automática está desactivada por la persona.
+func UpdateSetting() (interval time.Duration, disabled bool) {
+	off, _ := updateOff()
+	return updateCheckInterval(), off
+}
+
+// SetUpdateSetting guarda cada cuánto se comprueba e instala una versión
+// nueva, o que no se haga (disabled).
+func SetUpdateSetting(d time.Duration, disabled bool) error {
+	if disabled {
+		return paths.ConfigSet("update", map[string]any{"disabled": true})
+	}
+	return paths.ConfigSet("update", map[string]any{"interval": d.String()})
+}
+
+// ParseUpdateInterval interpreta el argumento de `agentbus autoupdate`:
+// una duración ("15m", "1h", "24h"; mínimo un minuto) u "off" (también "no").
+func ParseUpdateInterval(s string) (interval time.Duration, disabled bool, err error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "off", "no", "nunca", "never":
+		return 0, true, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < time.Minute {
+		return 0, false, fmt.Errorf("intervalo inválido %q (usa 15m, 30m, 1h, 3h, 6h, 24h u off)", s)
+	}
+	return d, false, nil
 }
 
 func updateLog() string { return filepath.Join(paths.Home(), "update.log") }
@@ -324,7 +387,7 @@ func AutoUpdate() {
 		fmt.Fprintf(f, "sin cambios (último release: %s)\n", tag)
 		return
 	}
-	if os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "" {
+	if off, _ := updateOff(); off {
 		fmt.Fprintf(f, "hay una versión nueva (%s → %s) y la auto-actualización está desactivada: actualiza con `agentbus update`\n", Build.Version, tag)
 		return
 	}

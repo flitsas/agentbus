@@ -46,10 +46,14 @@ func Doctor(version string) int {
 		if last == "" {
 			last = "todavía no se ha comprobado"
 		}
-		if os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "" {
+		off, byEnv := updateOff()
+		switch {
+		case off && byEnv:
 			info("actualización automática: desactivada (AGENTBUS_NO_AUTOUPDATE); se comprueba cada %s y se avisa si hay una nueva — %s", updateCheckInterval(), last)
-		} else {
-			info("actualización automática: cada %s desde %s — %s", updateCheckInterval(), UpdateRepo(), last)
+		case off:
+			info("actualización automática: desactivada (config); se comprueba cada %s y se avisa si hay una nueva — %s (se cambia con `agentbus autoupdate`)", updateCheckInterval(), last)
+		default:
+			info("actualización automática: cada %s desde %s (se cambia con `agentbus autoupdate`) — %s", updateCheckInterval(), UpdateRepo(), last)
 		}
 	}
 	b, err := bus.Open()

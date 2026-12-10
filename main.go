@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +43,8 @@ Instalación y mantenimiento:
   agentbus install [--clients a,b] [--no-shell] [--library ruta]   configura todos los clientes (global)
   agentbus uninstall [--remove-library]          deshace la instalación
   agentbus doctor                                 revisa instalación, clientes y biblioteca
-  agentbus update                                 actualiza al último release (también se hace solo, a diario)
+  agentbus update                                 actualiza al último release (también se hace solo)
+  agentbus autoupdate [15m|30m|1h|3h|6h|24h|off]  cada cuánto se actualiza solo (sin argumentos: menú)
   agentbus clients                                clientes soportados y dónde se definen
 
 Biblioteca compartida de skills, agentes, comandos, reglas, scripts y MCP:
@@ -149,6 +151,8 @@ func main() {
 		if err := setup.Update(setup.UpdateRepo(), version); err != nil {
 			die("%v", err)
 		}
+	case "autoupdate":
+		cmdAutoupdate(args)
 	case "clean":
 		cmdClean(args)
 	case "trace":
@@ -219,6 +223,79 @@ func cmdRun(args []string) {
 		die("%v", err)
 	}
 	os.Exit(code)
+}
+
+// cmdAutoupdate: `agentbus autoupdate [intervalo|off]`. Sin argumentos muestra
+// un menú para elegir cada cuánto se comprueba e instala una versión nueva.
+func cmdAutoupdate(args []string) {
+	if len(args) > 1 {
+		die("uso: agentbus autoupdate [15m|30m|1h|3h|6h|24h|off]")
+	}
+	if len(args) == 1 {
+		d, off, err := setup.ParseUpdateInterval(args[0])
+		if err != nil {
+			die("%v", err)
+		}
+		applyAutoupdate(d, off)
+		return
+	}
+	// Menú interactivo.
+	cur, curOff := setup.UpdateSetting()
+	fmt.Printf("Actualización automática de agentbus (ahora: %s)\n\n", describeAutoupdate(cur, curOff))
+	type option struct {
+		label string
+		d     time.Duration
+	}
+	options := []option{
+		{"Cada 15 minutos", 15 * time.Minute},
+		{"Cada 30 minutos", 30 * time.Minute},
+		{"Cada hora", time.Hour},
+		{"Cada 3 horas", 3 * time.Hour},
+		{"Cada 6 horas", 6 * time.Hour},
+		{"Cada 24 horas", 24 * time.Hour},
+	}
+	for i, o := range options {
+		fmt.Printf("  %d) %s\n", i+1, o.label)
+	}
+	fmt.Printf("  %d) No actualizar automáticamente\n", len(options)+1)
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Println("\nUso: agentbus autoupdate [15m|30m|1h|3h|6h|24h|off]")
+		return
+	}
+	fmt.Printf("\nElige [1-%d]: ", len(options)+1)
+	var choice string
+	if _, err := fmt.Scanln(&choice); err != nil {
+		die("opción inválida")
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(choice))
+	if err != nil || n < 1 || n > len(options)+1 {
+		die("opción inválida %q", choice)
+	}
+	if n == len(options)+1 {
+		applyAutoupdate(0, true)
+		return
+	}
+	applyAutoupdate(options[n-1].d, false)
+}
+
+func describeAutoupdate(d time.Duration, off bool) string {
+	if off {
+		return "desactivada"
+	}
+	return "cada " + d.String()
+}
+
+func applyAutoupdate(d time.Duration, off bool) {
+	if err := setup.SetUpdateSetting(d, off); err != nil {
+		die("%v", err)
+	}
+	fmt.Printf("Actualización automática: %s.\n", describeAutoupdate(d, off))
+	if !off && setup.UpdateRepo() != "" {
+		fmt.Println("Para tener ya la última versión: agentbus update")
+	}
+	if os.Getenv("AGENTBUS_UPDATE_INTERVAL") != "" || os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "" {
+		fmt.Println("Ojo: las variables AGENTBUS_UPDATE_INTERVAL/AGENTBUS_NO_AUTOUPDATE están definidas en este entorno y tienen prioridad sobre lo guardado.")
+	}
 }
 
 func printResult(r setup.Result, quiet bool) {
