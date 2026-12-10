@@ -9,6 +9,7 @@ import (
 
 	"agentbus/internal/bus"
 	"agentbus/internal/clients"
+	"agentbus/internal/library"
 	"agentbus/internal/proc"
 )
 
@@ -128,6 +129,30 @@ func Hook(args []string) {
 		}
 	}
 
+	cwd := str("cwd", "workspaceRoot")
+	var roots []string
+	for _, k := range []string{"workspace_roots", "workspacePaths"} {
+		if list, ok := payload[k].([]any); ok {
+			for _, x := range list {
+				if s, ok := x.(string); ok && s != "" {
+					roots = append(roots, s)
+				}
+			}
+		}
+	}
+	if cwd == "" && len(roots) > 0 {
+		cwd = roots[0]
+	}
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	if state == "idle" || state == "busy" {
+		// Al abrir una sesión o empezar un turno: enlazar el .flitai del proyecto.
+		for _, dir := range append([]string{cwd}, roots...) {
+			library.SyncProjectAt(dir, all)
+		}
+	}
+
 	agent := findAgent(b, c.ID)
 	if agent == nil {
 		// Sin `agentbus run`: registrar un agente pasivo (solo en formatos que
@@ -138,15 +163,6 @@ func Hook(args []string) {
 		p, ok := proc.ClientAncestor()
 		if !ok {
 			return
-		}
-		cwd := str("cwd", "workspaceRoot")
-		for _, k := range []string{"workspace_roots", "workspacePaths"} {
-			if roots, ok := payload[k].([]any); ok && len(roots) > 0 && cwd == "" {
-				cwd, _ = roots[0].(string)
-			}
-		}
-		if cwd == "" {
-			cwd, _ = os.Getwd()
 		}
 		a, err := b.RegisterPID("", c.ID, cwd, "passive", p.PID)
 		if err != nil {

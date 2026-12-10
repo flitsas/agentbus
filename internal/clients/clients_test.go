@@ -89,3 +89,18 @@ func TestExpand(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestProjectSpecValidation(t *testing.T) {
+	ok := `{"id":"x","project":{"skills":[".x/skills"],"rules":[{"dir":".x/rules","format":"cursor"}]}}`
+	if _, err := parse([]byte(ok), "prueba"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"skills":["/abs"]}`, `{"skills":["~/.x"]}`, `{"skills":["../fuera"]}`,
+		`{"rules":[{"dir":".x","format":"otro"}]}`, `{"agents":[{"dir":".x","format":"otro"}]}`,
+	} {
+		if _, err := parse([]byte(`{"id":"x","project":`+bad+`}`), "prueba"); err == nil {
+			t.Errorf("debería rechazar %s", bad)
+		}
+	}
+}

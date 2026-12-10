@@ -2,7 +2,9 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 REPO    ?= $(shell git remote get-url origin 2>/dev/null | sed -E 's#.*github.com[:/]##; s#\.git$$##')
 # Ubicación por defecto de la biblioteca para todo el equipo (se puede cambiar con `agentbus library path`)
 LIBRARY ?= ~/.flitAi
-LDFLAGS := -s -w -X main.version=$(VERSION) -X main.repo=$(REPO) -X agentbus/internal/paths.defaultLibrary=$(LIBRARY)
+# Repo git de la biblioteca del equipo: se clona y se actualiza solo (vacío = sin repo del equipo)
+LIBRARY_REPO ?= flitsas/flitai
+LDFLAGS := -s -w -X main.version=$(VERSION) -X main.repo=$(REPO) -X agentbus/internal/paths.defaultLibrary=$(LIBRARY) -X agentbus/internal/library.teamRepo=$(LIBRARY_REPO)
 
 .PHONY: build install test dist clean
 

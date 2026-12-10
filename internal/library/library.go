@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -106,11 +107,13 @@ func Ensure() error {
 }
 
 // Skills lista las skills de la biblioteca (directorios con SKILL.md).
-func Skills() []string {
+func Skills() []string { return skillsIn(paths.Library()) }
+
+func skillsIn(root string) []string {
 	var out []string
-	entries, _ := os.ReadDir(filepath.Join(paths.Library(), "skills"))
+	entries, _ := os.ReadDir(filepath.Join(root, "skills"))
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && paths.Exists(filepath.Join(paths.Library(), "skills", e.Name(), "SKILL.md")) {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && paths.Exists(filepath.Join(root, "skills", e.Name(), "SKILL.md")) {
 			out = append(out, e.Name())
 		}
 	}
@@ -118,9 +121,11 @@ func Skills() []string {
 }
 
 // Agents lista los agentes de la biblioteca (archivos .md).
-func Agents() []string {
+func Agents() []string { return agentsIn(paths.Library()) }
+
+func agentsIn(root string) []string {
 	var out []string
-	entries, _ := os.ReadDir(filepath.Join(paths.Library(), "agents"))
+	entries, _ := os.ReadDir(filepath.Join(root, "agents"))
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") && !strings.HasPrefix(e.Name(), ".") {
 			out = append(out, strings.TrimSuffix(e.Name(), ".md"))
@@ -159,11 +164,17 @@ func samePath(a, b string) bool {
 // makeLink crea target → source. En Windows, si los enlaces simbólicos no están
 // permitidos (sin modo desarrollador), usa junctions para directorios y copia
 // para archivos.
-func makeLink(target, source string, isDir bool) (string, error) {
+func makeLink(target, source string, isDir, relative bool) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "", err
 	}
-	err := os.Symlink(source, target)
+	dest := source
+	if relative { // sobrevive a mover o copiar el proyecto
+		if rel, err := filepath.Rel(filepath.Dir(target), source); err == nil {
+			dest = rel
+		}
+	}
+	err := os.Symlink(dest, target)
 	if err == nil {
 		return "symlink", nil
 	}
@@ -300,63 +311,13 @@ func Sync(cls []clients.Client) Report {
 		return r
 	}
 	old := loadManifest()
-	manifest := map[string]Link{}
-	for _, l := range old {
-		manifest[l.Target] = l
-	}
-	want := map[string]bool{}
-	var next []Link
-	lib := paths.Library()
-
+	k := newLinker(old, &r, func(c clients.Client, target string) string {
+		return fmt.Sprintf("%s: ya existe %s (no es de agentbus; usa `agentbus library import %s` para pasarlo a la biblioteca)", c.ID, target, c.ID)
+	})
 	add := func(c clients.Client, target, source, kind string, isDir bool, gen func() error) {
-		if want[target] { // dos clientes comparten carpeta (p. ej. Antigravity CLI e IDE)
-			return
-		}
-		want[target] = true
-		if prev, ok := manifest[target]; ok && isOurs(target, source, manifest) {
-			if prev.Kind == "copy" || prev.Kind == "generated" {
-				// Refrescar contenido por si cambió en la biblioteca.
-				var err error
-				if prev.Kind == "generated" {
-					err = gen()
-				} else {
-					err = copyFile(source, target)
-				}
-				if err != nil {
-					r.Errors = append(r.Errors, err)
-				}
-			}
-			next = append(next, prev)
-			return
-		}
-		if paths.Exists(target) {
-			if isOurs(target, source, manifest) { // enlace correcto creado a mano
-				next = append(next, Link{Client: c.ID, Target: target, Source: source, Kind: "symlink"})
-				return
-			}
-			// Copia idéntica (p. ej. la que dejó `uninstall`): se reemplaza por el enlace.
-			if identical(target, source, kind, gen) {
-				_ = os.RemoveAll(target)
-			}
-		}
-		if paths.Exists(target) {
-			r.Conflicts = append(r.Conflicts, fmt.Sprintf("%s: ya existe %s (no es de agentbus; usa `agentbus library import %s` para pasarlo a la biblioteca)", c.ID, target, c.ID))
-			return
-		}
-		var err error
-		if kind == "generated" {
-			err = gen()
-		} else {
-			kind, err = makeLink(target, source, isDir)
-		}
-		if err != nil {
-			r.Errors = append(r.Errors, fmt.Errorf("%s: %s: %w", c.ID, target, err))
-			return
-		}
-		l := Link{Client: c.ID, Target: target, Source: source, Kind: kind}
-		next = append(next, l)
-		r.Created = append(r.Created, l)
+		k.add(c, target, source, kind, isDir, false, gen)
 	}
+	lib := paths.Library()
 
 	for _, c := range cls {
 		if !c.Installed() {
@@ -377,18 +338,18 @@ func Sync(cls []clients.Client) Report {
 		if content := rulesContent(); content != "" {
 			for _, rt := range c.Rules {
 				target := paths.Expand(rt.Path)
-				if want[target] {
+				if k.want[target] {
 					continue
 				}
-				want[target] = true
-				_, existed := manifest[target]
+				k.want[target] = true
+				_, existed := k.manifest[target]
 				changed, err := setRulesBlock(target, content)
 				if err != nil {
 					r.Errors = append(r.Errors, fmt.Errorf("%s: %s: %w", c.ID, target, err))
 					continue
 				}
 				l := Link{Client: c.ID, Target: target, Source: filepath.Join(lib, "rules"), Kind: "block"}
-				next = append(next, l)
+				k.next = append(k.next, l)
 				if changed && !existed {
 					r.Created = append(r.Created, l)
 				}
@@ -410,20 +371,7 @@ func Sync(cls []clients.Client) Report {
 	}
 
 	// Quitar lo que ya no está en la biblioteca (o cuyo cliente se desinstaló).
-	for _, l := range old {
-		if want[l.Target] {
-			continue
-		}
-		if isOurs(l.Target, l.Source, manifest) || !paths.Exists(l.Target) {
-			if err := removeOurs(l); err != nil && !errors.Is(err, os.ErrNotExist) {
-				r.Errors = append(r.Errors, err)
-				next = append(next, l)
-				continue
-			}
-			r.Removed = append(r.Removed, l)
-		}
-	}
-	if err := saveManifest(next); err != nil {
+	if err := saveManifest(k.prune(old)); err != nil {
 		r.Errors = append(r.Errors, err)
 	}
 	r.MCP = mcplib.Sync(cls, paths.Exe())
@@ -583,10 +531,26 @@ func Import(c clients.Client, all []clients.Client) ([]string, Report, error) {
 // IsGit indica si la biblioteca es un repositorio git.
 func IsGit() bool { return paths.Exists(filepath.Join(paths.Library(), ".git")) }
 
-// Clone convierte la biblioteca en un clon del repo del equipo. Si ya hay una
-// biblioteca local con contenido propio, se aparta a library.local-<fecha>.
+// Clone convierte la biblioteca en un clon de un repo ("org/repo" de GitHub o
+// una URL git; vacío = el repo del equipo). Si ya hay una biblioteca local con
+// contenido propio, se aparta a <biblioteca>.local-<fecha>.
 func Clone(url string) (string, error) {
+	if url == "" {
+		if url = TeamRepo(); url == "" {
+			return "", errors.New("falta la URL del repo (este binario no trae un repo del equipo)")
+		}
+	}
+	url = RepoURL(url)
 	lib := paths.Library()
+	if paths.Exists(lib) && !IsGit() && scaffoldOnly(lib) {
+		tmp := lib + ".clone-" + strconv.Itoa(os.Getpid())
+		_ = os.RemoveAll(tmp)
+		if _, err := runGit(false, "clone", "--quiet", url, tmp); err != nil {
+			_ = os.RemoveAll(tmp)
+			return "", fmt.Errorf("git clone: %w", err)
+		}
+		return "", replaceDir(lib, tmp)
+	}
 	moved := ""
 	if paths.Exists(lib) {
 		if IsGit() {
@@ -597,25 +561,13 @@ func Clone(url string) (string, error) {
 			return "", err
 		}
 	}
-	cmd := exec.Command("git", "clone", url, lib)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
+	if _, err := runGit(false, "clone", "--quiet", url, lib); err != nil {
 		if moved != "" {
 			_ = os.Rename(moved, lib)
 		}
-		return "", err
+		return "", fmt.Errorf("git clone: %w", err)
 	}
 	return moved, nil
-}
-
-// Pull actualiza la biblioteca si es un repo git.
-func Pull() error {
-	if !IsGit() {
-		return nil
-	}
-	cmd := exec.Command("git", "-C", paths.Library(), "pull", "--ff-only", "--quiet")
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	return cmd.Run()
 }
 
 // Relocate cambia dónde está la biblioteca en este sistema operativo: quita los

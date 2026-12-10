@@ -24,7 +24,7 @@ Cada persona del equipo lo hace **una sola vez** en cada equipo. Son unos cinco 
 
 ### 1. Requisitos
 
-- **Cuenta de GitHub con acceso a la organización `flitsas`.** El repositorio es privado: si no lo ves en https://github.com/flitsas/agentbus, pide acceso.
+- **Cuenta de GitHub con acceso a la organización `flitsas`**, en concreto a dos repos privados: https://github.com/flitsas/agentbus (el programa) y https://github.com/flitsas/flitai (la biblioteca del equipo). Si no los ves, pide acceso.
 - **GitHub CLI (`gh`)**, con sesión iniciada:
 
   | Sistema | Instalar `gh` |
@@ -38,6 +38,7 @@ Cada persona del equipo lo hace **una sola vez** en cada equipo. Son unos cinco 
   gh auth login        # GitHub.com → HTTPS → iniciar sesión en el navegador
   gh auth status       # debe mostrar tu cuenta
   ```
+- **git.** En Windows: `winget install --id Git.Git`. En macOS viene con `xcode-select --install`. En Linux, el paquete `git`.
 - **Los clientes de IA que uses**: Claude Code, Codex, Cursor o Antigravity. Pueden instalarse antes o después de agentbus: los que aparezcan más tarde se conectan solos.
 - **Para el MCP de Azure DevOps**: Node.js 20 o superior y Azure CLI con la sesión iniciada (`az login`).
 
@@ -56,27 +57,15 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\install.ps1"
 ```
 Recomendado en Windows: activa el **Modo de desarrollador** (Configuración → Sistema → Para programadores) para que la biblioteca use enlaces simbólicos. Sin él también funciona, con junctions y copias.
 
-### 3. Clonar la biblioteca del equipo
+El instalador también trae la **biblioteca del equipo** (`flitsas/flitai`) a `~/.flitAi` y la conecta a todos tus clientes. No hay que clonar nada a mano. Si ya tenías una biblioteca local con contenido propio, no la toca: `agentbus doctor` te lo indicará.
 
-```bash
-agentbus library clone git@github.com:flitsas/flitai.git
-```
-
-Si ya tenías una biblioteca local con contenido propio, no se pierde: se aparta a `~/.flitAi.local-<fecha>` y el clon del equipo toma su lugar. A partir de ahí, los cambios del equipo se reciben con:
-
-```bash
-agentbus library sync     # git pull + volver a enlazar en los clientes
-```
-
-Abrir un cliente solo vuelve a enlazar lo que ya tienes en local, **sin hacer pull**: ejecuta `sync` para recibir lo nuevo del equipo.
-
-### 4. Comprobar
+### 3. Comprobar
 
 1. **Abre una terminal nueva**: la integración de shell solo se carga en las terminales que abras a partir de ahora.
 2. Ejecuta `agentbus doctor`. Todo debería aparecer con ✓.
 3. **Cierra y vuelve a abrir los clientes que ya tuvieras abiertos**, también los IDE (Cursor, Antigravity, VS Code con Claude), para que carguen el MCP y los hooks.
 
-### 5. Probarlo
+### 4. Probarlo
 
 Abre dos clientes, por ejemplo `claude` en una terminal y `agy` en otra, y pídele a uno:
 
@@ -92,6 +81,8 @@ Abre dos clientes, por ejemplo `claude` en una terminal y `agy` en otra, y píde
 | `agentbus: command not found` | Abre una terminal nueva. En Linux y macOS, comprueba que `~/.local/bin` esté en el `PATH`. |
 | Windows: "la ejecución de scripts está deshabilitada" | Ejecuta `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` y abre una terminal nueva. |
 | Hay otro programa llamado `gh` antes en el `PATH` | Usa la ruta completa del GitHub CLI, por ejemplo `/usr/bin/gh release download ...`. agentbus lo encuentra solo al actualizarse. |
+| `doctor` dice que la biblioteca "no es el repo del equipo" | Tenías una biblioteca local con contenido propio. `agentbus library clone` la aparta a `~/.flitAi.local-<fecha>` y trae la del equipo. |
+| `doctor` muestra un error en la actualización de la biblioteca | Normalmente son commits o cambios tuyos sin subir en `~/.flitAi`. Súbelos con un PR o descártalos, y ejecuta `agentbus library sync`. |
 | Un mensaje tarda en llegar | `agentbus trace <agente>` muestra por qué se retuvo. |
 | Algo no se ve en un cliente | `agentbus doctor` indica qué falta y cómo arreglarlo. |
 
@@ -118,7 +109,9 @@ Para desactivarlo en una sola terminal: `AGENTBUS_DISABLE=1`. Para quitarlo del 
 |---|---|
 | Instalas otro cliente soportado (Codex, Cursor, Antigravity…) | Lo conecta: MCP de agentbus, hooks, skills, agentes, reglas y MCP de la biblioteca |
 | El equipo define un cliente nuevo en `<biblioteca>/clients/<id>.json` | Lo mismo, y además crea su función de shell, que se aplica en las terminales nuevas |
-| Cambia algo en la biblioteca (skills, agentes, reglas, MCP) | Lo propaga a todos los clientes |
+| El equipo cambia la biblioteca (un merge en `flitsas/flitai`) | La trae sola en segundo plano (cada 4 horas) y la propaga a todos los clientes |
+| Cambias algo en tu copia de la biblioteca | Lo propaga a todos los clientes |
+| Un proyecto tiene carpeta `.flitai/` | Enlaza sus agentes, skills, comandos y reglas en los clientes que abras ahí (ver [Carpeta .flitai de cada proyecto](#carpeta-flitai-de-cada-proyecto)) |
 | Sale una versión nueva de agentbus | La instala sola, en segundo plano (una vez al día) |
 | Se acumulan mensajes | Borra los leídos con más de 30 días y los agentes ya cerrados (una vez al día) |
 
@@ -195,6 +188,19 @@ Un agente parado en un IDE no se puede despertar desde fuera: ningún IDE permit
 - **Reglas:** se insertan como un bloque marcado dentro de cada archivo de instrucciones globales. Lo que tú hayas escrito en esos archivos no se toca, y el bloque se regenera al sincronizar. Cursor guarda sus reglas de usuario en su configuración interna, no en un archivo, así que no las recibe: usa skills o los `AGENTS.md` del proyecto.
 - **Scripts:** en Linux y macOS se marcan como ejecutables automáticamente. El cambio del `PATH` se aplica en las terminales nuevas.
 
+### La biblioteca del equipo: `flitsas/flitai`
+
+La biblioteca de cada máquina es un clon del repo del equipo. agentbus lo gestiona solo:
+
+- **Al instalar**, lo clona en `~/.flitAi` si tu biblioteca está vacía (solo con la estructura que crea agentbus). Si tiene contenido tuyo, no la toca y `agentbus doctor` te avisa. En máquinas ya instaladas, lo hace la primera vez que abres un cliente después de actualizarse.
+- **Cada 4 horas**, al abrir un cliente, trae los cambios en segundo plano (`git pull --ff-only`) y los enlaza en todos los clientes. Lo que se mergea en el repo llega a todo el equipo el mismo día. Para tenerlo ya: `agentbus library sync`.
+- **Nunca mezcla ni descarta nada tuyo.** Si tienes commits o cambios locales que impiden el pull, no hace nada y lo indica en `agentbus doctor`. El resultado de la última comprobación queda en `~/.agentbus/library.log`.
+- **Usa la sesión de `gh` de cada persona**, igual que las actualizaciones de agentbus. No hace falta configurar claves SSH ni tocar la configuración de git.
+
+Para proponer un cambio (una skill, un agente, una regla...), trabaja en `~/.flitAi` como en cualquier repo: crea una rama, haz commit, `git push` y abre un PR (si `git push` te pide usuario y contraseña, ejecuta una vez `gh auth setup-git`). Mientras estés en tu rama, tus clientes usan su contenido y agentbus trae los cambios de esa rama. Al terminar, vuelve a `main`.
+
+Variables: `AGENTBUS_NO_LIBRARY_UPDATE=1` desactiva el clonado y la actualización automáticos. `AGENTBUS_LIBRARY_REPO=org/repo` usa otro repo en esta máquina (`none`: ninguno).
+
 ### Dónde guardarla
 
 Por defecto (en los binarios del equipo) la biblioteca está en `~/.flitAi`; compilado sin `LIBRARY` usa `~/.agentbus/library`. En cualquier caso puedes ponerla donde quieras, con una ruta distinta en cada sistema operativo:
@@ -221,8 +227,9 @@ Prioridad: la variable `AGENTBUS_LIBRARY`, luego `config.json` y por último la 
 agentbus library                      # estado: qué hay y en qué clientes está expuesto
 agentbus library import claude        # pasa a la biblioteca las skills/agentes que ya tenías en Claude
 agentbus library import agy           # ...o en Antigravity (agent.json → Markdown)
-agentbus library clone git@github.com:flitsas/flitai.git   # usar la biblioteca del equipo
-agentbus library sync                 # git pull + volver a enlazar
+agentbus library clone                # usar la biblioteca del equipo (el instalador ya lo hace si la tuya está vacía)
+agentbus library clone otra-org/otro-repo   # ...o cualquier otro repo (org/repo de GitHub o URL git)
+agentbus library sync                 # traer ya los cambios del repo y volver a enlazar
 ```
 
 Cómo se comporta:
@@ -232,6 +239,52 @@ Cómo se comporta:
 - **`import` guarda los originales** en `~/.agentbus/backup/`.
 - **En Windows** usa enlaces simbólicos si está activo el Modo de desarrollador; si no, *junctions* para las skills y copias para los agentes, que se actualizan solas.
 - Cada vez que abres un cliente, la biblioteca se vuelve a sincronizar, así que lo que añadas aparece sin ejecutar nada.
+
+## Carpeta .flitai de cada proyecto
+
+La biblioteca es para lo que sirve en cualquier proyecto. Lo propio de un proyecto (agentes que conocen su dominio, reglas de negocio, comandos y skills) va **en el repo del proyecto**, en una carpeta `.flitai/` con el mismo formato que la biblioteca. Se escribe una sola vez y la usan todos los clientes:
+
+```
+<proyecto>/.flitai/
+├── skills/<nombre>/SKILL.md    skills del proyecto
+├── agents/<nombre>.md          subagentes (frontmatter name, description, tools)
+├── commands/<nombre>.md        comandos /nombre
+└── rules/<nombre>.md           reglas del proyecto
+```
+
+```bash
+agentbus project init     # crea .flitai/ en la raíz del repo, con un README
+agentbus project          # estado: qué hay enlazado en cada cliente
+agentbus project sync     # enlazar ya (también se hace solo)
+```
+
+Cómo funciona:
+- **Se sube con el repo** como cualquier otro cambio, así que quien clona el proyecto lo recibe.
+- **Al abrir un cliente en el proyecto o en una subcarpeta**, agentbus pone cada elemento en la carpeta de proyecto de cada cliente:
+
+  | Cliente | Skills | Agentes | Comandos | Reglas |
+  |---|---|---|---|---|
+  | Claude Code | `.claude/skills` | `.claude/agents` | `.claude/commands` | `.claude/rules` |
+  | Cursor (IDE y CLI) | `.agents/skills` | `.cursor/agents` | `.cursor/commands` | `.cursor/rules/*.mdc` |
+  | Antigravity (IDE y `agy`) | `.agents/skills` | `.agents/agents` | `.agents/workflows` | `.agents/rules` |
+  | Codex | `.agents/skills` | — | — | — |
+
+  Skills, agentes y comandos se enlazan. Las reglas, y los agentes de Antigravity, se generan con el formato que espera cada cliente.
+- **No ensucia el repo.** Lo generado se apunta en `.git/info/exclude` (no se toca `.gitignore`), así que `git status` solo muestra `.flitai/`. Funciona también en worktrees.
+- **Nunca pisa archivos del proyecto.** Si ya existe, por ejemplo, un `.claude/agents/<nombre>.md` propio con el mismo nombre, lo deja y lo indica en `agentbus project` y en `agentbus doctor`.
+- **Reglas:** sin frontmatter se aplican siempre. Con `globs`, solo al trabajar con esos archivos:
+  ```markdown
+  ---
+  description: Cálculo de precios
+  globs: src/billing/**, src/prices/**
+  ---
+  Los precios se calculan siempre en PricingService.
+  ```
+- **Codex** solo recibe las skills: no tiene reglas por carpeta (usa `AGENTS.md`) y sus agentes usan otro formato. Lo que deba ver Codex va en el `AGENTS.md` del repo.
+- **Confianza:** Claude Code y el CLI de Cursor solo cargan lo de un proyecto si confías en su carpeta. La primera vez que los abres ahí te lo preguntan.
+- **En los IDE**, si abres un proyecto por primera vez y algo de `.flitai/` no aparece, recarga la ventana: los enlaces se crean al arrancar la sesión.
+
+`AGENTS.md` y `CLAUDE.md` siguen siendo el sitio para las instrucciones generales del repo. `.flitai/` es para lo que cada cliente guarda en su propia carpeta.
 
 ## Servidores MCP globales
 
@@ -368,4 +421,5 @@ scripts/install.{sh,ps1}      instaladores
 - **Codex:** los servidores MCP remotos se escriben con `url` y `[mcp_servers.<nombre>.http_headers]`. Falta comprobarlo con una versión real de Codex.
 - **Windows:** `agentbus mcp-exec` lanza el servidor como proceso hijo, porque Windows no tiene `exec`. Falta comprobar que se cierra bien cuando el cliente se cierra.
 - **Hooks de Cursor CLI y `notify` de Codex:** dependen de la versión. Si no se disparan, el agente queda en modo aviso; compruébalo con `agentbus agents`.
-- **Codex:** que lea skills desde `~/.codex/skills`.
+- **Codex:** que lea skills desde `~/.codex/skills` y, en los proyectos, desde `.agents/skills`.
+- **Carpeta `.flitai` en los IDE:** comprobado con Claude Code, `agy` y el CLI de Cursor. Falta comprobar en Cursor IDE y Antigravity IDE que carguen sus carpetas de proyecto (`.cursor/`, `.agents/`).

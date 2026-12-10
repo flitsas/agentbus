@@ -74,5 +74,25 @@
     {
       "path": "~/.gemini/GEMINI.md"
     }
-  ]
+  ],
+  "project": {
+    "skills": [
+      ".agents/skills"
+    ],
+    "agents": [
+      {
+        "dir": ".agents/agents",
+        "format": "antigravity-md"
+      }
+    ],
+    "slash_commands": [
+      ".agents/workflows"
+    ],
+    "rules": [
+      {
+        "dir": ".agents/rules",
+        "format": "antigravity"
+      }
+    ]
+  }
 }

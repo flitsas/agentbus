@@ -68,5 +68,25 @@
     {
       "path": "~/.claude/CLAUDE.md"
     }
-  ]
+  ],
+  "project": {
+    "skills": [
+      ".claude/skills"
+    ],
+    "agents": [
+      {
+        "dir": ".claude/agents",
+        "format": "markdown"
+      }
+    ],
+    "slash_commands": [
+      ".claude/commands"
+    ],
+    "rules": [
+      {
+        "dir": ".claude/rules",
+        "format": "claude"
+      }
+    ]
+  }
 }

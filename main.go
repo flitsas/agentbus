@@ -5,12 +5,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -44,10 +47,15 @@ Instalación y mantenimiento:
 
 Biblioteca compartida de skills, agentes, comandos, reglas, scripts y MCP:
   agentbus library                                estado
-  agentbus library sync                           git pull (si es repo) y enlazar en todos los clientes
+  agentbus library sync                           traer los cambios del repo y enlazar (también se hace solo)
   agentbus library import <cliente>               mover a la biblioteca las skills/agentes de un cliente
-  agentbus library clone <url-git>                usar el repo del equipo como biblioteca
+  agentbus library clone [org/repo | url-git]     usar un repo como biblioteca (por defecto, el del equipo)
   agentbus library path [ruta] [--os <so>]        ver o cambiar dónde está la biblioteca
+
+Carpeta .flitai de un proyecto (sus propios agentes, skills, comandos y reglas):
+  agentbus project                                estado del proyecto actual
+  agentbus project init [dir]                     crear .flitai en la raíz del repo
+  agentbus project sync [dir]                     enlazar ya (también se hace solo al abrir un cliente)
 
 Servidores MCP globales (<biblioteca>/mcp/<nombre>.json, en todos los clientes):
   agentbus secrets set <NOMBRE>                   guardar un token en el almacén del sistema
@@ -95,6 +103,9 @@ func main() {
 		go func() {
 			defer close(synced)
 			setup.AutoSync(30*time.Second, 0)
+			if wd, err := os.Getwd(); err == nil {
+				setup.SyncProject(wd)
+			}
 		}()
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		err := mcpserver.Run(ctx, version)
@@ -148,6 +159,8 @@ func main() {
 		cmdClients()
 	case "library":
 		cmdLibrary(args)
+	case "project":
+		cmdProject(args)
 	case "agents":
 		cmdAgents()
 	case "send":
@@ -248,17 +261,18 @@ func cmdInstall(args []string) {
 		printResult(r, *quiet)
 	}
 
-	var rep library.Report
 	if *libPath != "" {
-		var err error
-		if _, _, rep, err = library.Relocate(*libPath, runtime.GOOS, all); err != nil {
+		if _, _, _, err := library.Relocate(*libPath, runtime.GOOS, all); err != nil {
 			die("biblioteca: %v", err)
 		}
-	} else {
-		rep = library.Sync(all)
 	}
 	if !*quiet {
-		fmt.Printf("\nBiblioteca %s:\n", paths.Library())
+		fmt.Println()
+	}
+	adoptTeamLibrary()
+	rep := library.Sync(all)
+	if !*quiet {
+		fmt.Printf("Biblioteca %s:\n", paths.Library())
 		fmt.Printf("  ✓ %d skills y %d agentes; %d enlaces nuevos\n", len(library.Skills()), len(library.Agents()), len(rep.Created))
 		printMCPChanges(rep.MCP)
 	}
@@ -266,6 +280,25 @@ func cmdInstall(args []string) {
 	if !*quiet {
 		fmt.Println("\nListo. Abre una terminal nueva y usa tus clientes como siempre (claude, codex, agy...).")
 		fmt.Println("Ya quedan conectados al bus. Comprueba el estado con `agentbus doctor`.")
+	}
+}
+
+// adoptTeamLibrary clona la biblioteca del equipo si la local todavía no es un
+// repo y no tiene nada propio. Solo informa: un fallo no detiene la instalación.
+func adoptTeamLibrary() {
+	if setup.LibraryUpdateDisabled() {
+		return
+	}
+	repo, err := library.AdoptTeam(false)
+	switch {
+	case errors.Is(err, library.ErrOwnContent):
+		fmt.Printf("  ! Tu biblioteca (%s) tiene contenido propio, así que no se reemplaza por la del equipo.\n", paths.Library())
+		fmt.Println("    Para usar la del equipo: `agentbus library clone` (aparta la tuya a un lado).")
+	case err != nil:
+		fmt.Printf("  ! No se pudo traer la biblioteca del equipo: %v\n", err)
+		fmt.Println("    Se reintentará sola al abrir un cliente. Revisa `gh auth status`.")
+	case repo != "":
+		fmt.Printf("  ✓ Biblioteca del equipo clonada desde %s\n", repo)
 	}
 }
 
@@ -293,6 +326,10 @@ func cmdUninstall(args []string) {
 	fmt.Printf("    La biblioteca sigue en %s\n", paths.Library())
 	for _, e := range rep.Errors {
 		fmt.Println("  ! " + e.Error())
+	}
+	if pr := library.UnlinkProjects(); len(pr.Removed) > 0 || len(pr.Errors) > 0 {
+		fmt.Printf("  ✓ %d enlaces de carpetas .flitai quitados de los proyectos (los originales siguen en cada .flitai)\n", len(pr.Removed))
+		printLibraryIssues(pr)
 	}
 	fmt.Println("\nPara borrarlo todo, elimina también", paths.Home(), "y el binario", setup.Exe())
 }
@@ -420,6 +457,9 @@ func cmdLibrary(args []string) {
 			kind = "repo git"
 		}
 		fmt.Printf("Biblioteca: %s (%s)\n", paths.Library(), kind)
+		if repo := library.TeamRepo(); repo != "" {
+			fmt.Printf("Repo del equipo: %s\n", repo)
+		}
 		fmt.Printf("Skills:  %s\n", strings.Join(library.Skills(), ", "))
 		fmt.Printf("Agentes: %s\n", strings.Join(library.Agents(), ", "))
 		defs, _, errs := mcplib.Load()
@@ -449,6 +489,11 @@ func cmdLibrary(args []string) {
 			}
 		}
 	case "sync":
+		if len(args) > 1 && args[1] == "--auto" {
+			setup.LibraryAutoUpdate()
+			return
+		}
+		adoptTeamLibrary()
 		if err := library.Pull(); err != nil {
 			die("git pull de la biblioteca: %v", err)
 		}
@@ -485,10 +530,11 @@ func cmdLibrary(args []string) {
 	case "path":
 		cmdLibraryPath(args[1:], all)
 	case "clone":
-		if len(args) < 2 {
-			die("uso: agentbus library clone <url-git>")
+		url := ""
+		if len(args) > 1 {
+			url = args[1]
 		}
-		moved, err := library.Clone(args[1])
+		moved, err := library.Clone(url)
 		if err != nil {
 			die("%v", err)
 		}
@@ -500,6 +546,109 @@ func cmdLibrary(args []string) {
 		printLibraryIssues(r)
 	default:
 		die("subcomando desconocido %q (status, sync, import, clone, path)", sub)
+	}
+}
+
+// cmdProject: `agentbus project [status|init|sync] [dir]`, la carpeta .flitai
+// con los agentes, skills, comandos y reglas propios de un proyecto.
+func cmdProject(args []string) {
+	sub, dir := "status", "."
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	if len(args) > 1 {
+		dir = args[1]
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		die("%v", err)
+	}
+	all := loadClients()
+	switch sub {
+	case "init":
+		root := library.FindProject(abs)
+		if root == "" {
+			root = abs
+			if top := gitTop(abs); top != "" {
+				root = top
+			}
+		}
+		src, err := library.InitProject(root)
+		if err != nil {
+			die("%v", err)
+		}
+		r := library.SyncProject(root, all)
+		fmt.Printf("Carpeta del proyecto lista: %s\n", src)
+		fmt.Println("Pon ahí skills/, agents/, commands/ y rules/ en el formato de la biblioteca y súbela con el repo.")
+		fmt.Println("Cada persona con agentbus la verá en todos sus clientes al abrirlos en este proyecto.")
+		printLibraryIssues(r)
+	case "sync":
+		root := library.FindProject(abs)
+		if root == "" {
+			die("no hay carpeta %s en %s ni en sus carpetas superiores (créala con `agentbus project init`)", library.ProjectDir, abs)
+		}
+		r := library.SyncProject(root, all)
+		fmt.Printf("%s: %d enlaces nuevos, %d eliminados\n", root, len(r.Created), len(r.Removed))
+		for _, l := range r.Created {
+			rel, _ := filepath.Rel(root, l.Target)
+			fmt.Printf("  + %s  (%s)\n", rel, l.Client)
+		}
+		for _, l := range r.Removed {
+			rel, _ := filepath.Rel(root, l.Target)
+			fmt.Printf("  - %s\n", rel)
+		}
+		printLibraryIssues(r)
+	case "status":
+		root := library.FindProject(abs)
+		if root == "" {
+			fmt.Printf("%s no tiene carpeta %s (créala con `agentbus project init`).\n", abs, library.ProjectDir)
+		} else {
+			r := library.SyncProject(root, all)
+			links := library.ProjectStatus()[root]
+			fmt.Printf("Proyecto: %s\n", root)
+			byClient := map[string]int{}
+			for _, l := range links {
+				byClient[l.Client]++
+			}
+			for _, c := range all {
+				if n := byClient[c.ID]; n > 0 {
+					fmt.Printf("  %-22s %d elementos\n", c.Name, n)
+				}
+			}
+			if len(links) == 0 {
+				fmt.Println("  (sin elementos: la carpeta está vacía o no hay clientes instalados)")
+			}
+			printLibraryIssues(r)
+		}
+		var others []string
+		for p := range library.ProjectStatus() {
+			if p != root {
+				others = append(others, p)
+			}
+		}
+		if len(others) > 0 {
+			sort.Strings(others)
+			fmt.Println("Otros proyectos enlazados:")
+			for _, p := range others {
+				fmt.Println("  " + p)
+			}
+		}
+	default:
+		die("subcomando desconocido %q (status, init, sync)", sub)
+	}
+}
+
+// gitTop devuelve la raíz del repo git que contiene dir.
+func gitTop(dir string) string {
+	for d := dir; ; {
+		if paths.Exists(filepath.Join(d, ".git")) {
+			return d
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return ""
+		}
+		d = parent
 	}
 }
 

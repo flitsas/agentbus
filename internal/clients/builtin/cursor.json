@@ -86,5 +86,25 @@
   ],
   "slash_commands": [
     "~/.cursor/commands"
-  ]
+  ],
+  "project": {
+    "skills": [
+      ".agents/skills"
+    ],
+    "agents": [
+      {
+        "dir": ".cursor/agents",
+        "format": "markdown"
+      }
+    ],
+    "slash_commands": [
+      ".cursor/commands"
+    ],
+    "rules": [
+      {
+        "dir": ".cursor/rules",
+        "format": "cursor"
+      }
+    ]
+  }
 }

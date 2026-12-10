@@ -164,6 +164,22 @@ type AgentTarget struct {
 	Format string `json:"format"` // markdown | antigravity
 }
 
+// ProjectSpec son las carpetas de proyecto del cliente, relativas a la raíz del
+// repo. agentbus enlaza en ellas lo que haya en <proyecto>/.flitai.
+type ProjectSpec struct {
+	Skills []string      `json:"skills,omitempty"`
+	Agents []AgentTarget `json:"agents,omitempty"`
+	Slash  []string      `json:"slash_commands,omitempty"`
+	Rules  []RuleDir     `json:"rules,omitempty"`
+}
+
+// RuleDir es una carpeta de reglas del proyecto: cada .flitai/rules/<n>.md se
+// genera ahí con el frontmatter que espera el cliente.
+type RuleDir struct {
+	Dir    string `json:"dir"`
+	Format string `json:"format,omitempty"` // markdown (copia) | claude | cursor (.mdc) | antigravity
+}
+
 type Client struct {
 	ID          string        `json:"id"`
 	Name        string        `json:"name"`
@@ -181,6 +197,7 @@ type Client struct {
 	Agents      []AgentTarget `json:"agents,omitempty"`
 	Slash       []string      `json:"slash_commands,omitempty"` // directorios de comandos /slash (archivos .md)
 	Rules       []RuleTarget  `json:"rules,omitempty"`
+	Project     *ProjectSpec  `json:"project,omitempty"`
 
 	Source string `json:"-"` // de dónde se cargó
 }
@@ -300,6 +317,31 @@ func (c *Client) validate() error {
 	for _, a := range c.Agents {
 		if a.Format != "markdown" && a.Format != "antigravity" {
 			return fmt.Errorf("agents.format desconocido %q (markdown, antigravity)", a.Format)
+		}
+	}
+	if p := c.Project; p != nil {
+		dirs := append(append([]string{}, p.Skills...), p.Slash...)
+		for _, a := range p.Agents {
+			if a.Format != "markdown" && a.Format != "antigravity" && a.Format != "antigravity-md" {
+				return fmt.Errorf("project.agents.format desconocido %q (markdown, antigravity, antigravity-md)", a.Format)
+			}
+			dirs = append(dirs, a.Dir)
+		}
+		for i, r := range p.Rules {
+			if r.Format == "" {
+				p.Rules[i].Format = "markdown"
+			}
+			switch f := p.Rules[i].Format; f {
+			case "markdown", "claude", "cursor", "antigravity":
+			default:
+				return fmt.Errorf("project.rules.format desconocido %q (markdown, claude, cursor, antigravity)", f)
+			}
+			dirs = append(dirs, r.Dir)
+		}
+		for _, d := range dirs {
+			if d == "" || filepath.IsAbs(d) || strings.HasPrefix(d, "~") || strings.HasPrefix(d, "{") || strings.Contains(d, "..") {
+				return fmt.Errorf("project: %q debe ser una ruta relativa a la raíz del proyecto, sin \"..\"", d)
+			}
 		}
 	}
 	return nil

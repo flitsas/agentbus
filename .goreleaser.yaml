@@ -11,7 +11,7 @@ builds:
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     ldflags:
-      - -s -w -X main.version=v{{ .Version }} -X main.repo={{ .Env.GITHUB_REPOSITORY }} -X agentbus/internal/paths.defaultLibrary=~/.flitAi
+      - -s -w -X main.version=v{{ .Version }} -X main.repo={{ .Env.GITHUB_REPOSITORY }} -X agentbus/internal/paths.defaultLibrary=~/.flitAi -X agentbus/internal/library.teamRepo=flitsas/flitai
 
 archives:
   - formats: [binary]

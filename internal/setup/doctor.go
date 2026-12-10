@@ -105,12 +105,42 @@ func Doctor(version string) int {
 	}
 	info("%s (%s%s)", paths.Library(), origin, map[bool]string{true: ", repo git", false: ""}[library.IsGit()])
 	info("%d skills, %d agentes, %d enlaces en clientes", len(library.Skills()), len(library.Agents()), len(library.Status()))
+	switch last, problem := LastLibraryUpdate(); {
+	case LibraryUpdateDisabled():
+		info("actualización automática: desactivada (AGENTBUS_NO_LIBRARY_UPDATE)")
+	case !library.IsGit() && library.TeamRepo() != "":
+		ok(false, "no es el repo del equipo ("+library.TeamRepo()+")",
+			"se clona sola si la biblioteca no tiene contenido propio; si lo tiene, `agentbus library clone` la aparta y trae la del equipo")
+	case !library.IsGit():
+		info("actualización automática: no aplica (no es un repo git)")
+	case problem:
+		ok(false, "actualización automática", strings.TrimSpace(last[strings.Index(last, " "):])+" (cuando lo resuelvas: `agentbus library sync`)")
+	default:
+		if last == "" {
+			last = "todavía no se ha comprobado"
+		}
+		info("actualización automática: cada %d h desde git — %s", int(LibraryInterval.Hours()), last)
+	}
 	r := library.Sync(all)
 	for _, c := range r.Conflicts {
 		info("conflicto: %s", c)
 	}
 	for _, e := range r.Errors {
 		ok(false, "enlace", e.Error())
+	}
+
+	if wd, err := os.Getwd(); err == nil {
+		if root := library.FindProject(wd); root != "" {
+			fmt.Printf("\nProyecto %s (%s):\n", root, library.ProjectDir)
+			pr := library.SyncProject(root, all)
+			info("%d elementos enlazados en los clientes", len(library.ProjectStatus()[root]))
+			for _, c := range pr.Conflicts {
+				info("conflicto: %s", c)
+			}
+			for _, e := range pr.Errors {
+				ok(false, "enlace", e.Error())
+			}
+		}
 	}
 
 	fmt.Println("\nServidores MCP de la biblioteca (" + mcplib.Dir() + "):")

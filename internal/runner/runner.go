@@ -84,6 +84,10 @@ func Run(opts Options) (int, error) {
 	for _, name := range setup.AutoSync(0, 5*time.Second) {
 		fmt.Fprintf(os.Stderr, "agentbus: %s detectado por primera vez: conectado al bus y a la biblioteca.\n", name)
 	}
+	// Enlazar la carpeta .flitai del proyecto antes de que el cliente la busque.
+	if wd, err := os.Getwd(); err == nil {
+		setup.SyncProject(wd)
+	}
 	if opts.Delivery == "" {
 		opts.Delivery = client.Delivery
 	}

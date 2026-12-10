@@ -55,5 +55,10 @@
     {
       "path": "{env:CODEX_HOME|~/.codex}/AGENTS.md"
     }
-  ]
+  ],
+  "project": {
+    "skills": [
+      ".agents/skills"
+    ]
+  }
 }
