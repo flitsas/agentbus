@@ -215,7 +215,7 @@ func TestHookIdentity(t *testing.T) {
 	// Un Cursor (IDE) registrado con un proceso padre nuestro: un hook de
 	// Claude no debe confundirse con él.
 	cur, _ := b.RegisterPID("", "cursor", home, "passive", os.Getppid())
-	runHook(t, `{"session_id":"s1","cwd":"`+home+`"}`, "claude", "UserPromptSubmit")
+	runHook(t, `{"session_id":"s1","cwd":`+jsonStr(home)+`}`, "claude", "UserPromptSubmit")
 	if st := b.GetState(cur.ID); st.State == "busy" {
 		t.Fatal("un hook de Claude cambió el estado de Cursor")
 	}
@@ -310,9 +310,9 @@ func TestAntigravityHooks(t *testing.T) {
 
 	b, _ := bus.Open()
 	cli := func(extra string) string {
-		return `{"conversationId":"c1","artifactDirectoryPath":"` + home + `/.gemini/antigravity-cli/brain/c1","cwd":"` + home + `"` + extra + `}`
+		return `{"conversationId":"c1","artifactDirectoryPath":` + jsonStr(filepath.Join(home, ".gemini", "antigravity-cli", "brain", "c1")) + `,"cwd":` + jsonStr(home) + extra + `}`
 	}
-	ideP := `{"conversationId":"c2","artifactDirectoryPath":"` + home + `/.gemini/antigravity/brain/c2","workspacePaths":["` + home + `"]}`
+	ideP := `{"conversationId":"c2","artifactDirectoryPath":` + jsonStr(filepath.Join(home, ".gemini", "antigravity", "brain", "c2")) + `,"workspacePaths":[` + jsonStr(home) + `]}`
 
 	// Los dos hooks se ejecutan en los dos clientes: cada uno se queda con lo suyo.
 	if out := runHook(t, cli(`,"invocationNum":0`), "antigravity", "PreInvocation"); out != "{}" {
@@ -376,6 +376,9 @@ func TestAntigravityHooks(t *testing.T) {
 }
 
 func mustJSON(v any) []byte { data, _ := json.Marshal(v); return data }
+
+// jsonStr: una cadena en JSON (las rutas de Windows llevan barras invertidas).
+func jsonStr(s string) string { return string(mustJSON(s)) }
 
 func TestNewer(t *testing.T) {
 	cases := []struct {
