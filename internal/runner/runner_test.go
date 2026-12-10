@@ -82,6 +82,17 @@ func TestDraftSplitReport(t *testing.T) {
 	}
 }
 
+// Una secuencia CSI o SS3 abortada por un ESC se reinicia: no deja borrador fantasma.
+func TestDraftAbortedSequence(t *testing.T) {
+	for _, in := range []string{"\x1b[<35;1\x1b[<0;2;3M", "\x1bO\x1b[I", "\x1b[1;\x1b[A"} {
+		var d draftTracker
+		d.feed([]byte(in))
+		if d.Len() != 0 {
+			t.Errorf("%q: borrador fantasma = %d", in, d.Len())
+		}
+	}
+}
+
 func TestDraftPaste(t *testing.T) {
 	var d draftTracker
 	if _, enter := d.feed([]byte("\x1b[200~uno\ndos\x1b[201~")); enter || d.Len() != 7 {

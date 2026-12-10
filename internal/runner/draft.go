@@ -8,6 +8,11 @@ import "sync/atomic"
 // ratón, foco...) pueden llegar partidas entre dos lecturas y solo cuentan
 // como borrador los caracteres imprimibles fuera de ellas.
 //
+// Limitaciones conocidas: Ctrl+W y Alt+Borrar no decrementan el contador
+// (se recupera con Enter o Ctrl+U); Esc lo vacía aunque el texto siga en
+// pantalla al cerrar un menú; un ESC pegado al final de una lectura se toma
+// como la tecla Esc; csiParams no tiene tope de tamaño.
+//
 // feed lo llama una sola goroutine (copyInput); Len puede leerse desde otras.
 type draftTracker struct {
 	count atomic.Int32 // caracteres del borrador
@@ -63,6 +68,10 @@ func (d *draftTracker) feed(chunk []byte) (human, enter bool) {
 				human = true
 			}
 		case dsSS3:
+			if c == 0x1b { // ESC en medio de la secuencia: se reinicia
+				d.state = dsEsc
+				continue
+			}
 			d.state = dsNormal
 			human = true
 		case dsMouse:
@@ -88,6 +97,9 @@ func (d *draftTracker) feed(chunk []byte) (human, enter bool) {
 				default: // flechas, teclas de función…
 					human = true
 				}
+			case c == 0x1b: // ESC en medio de la secuencia: se reinicia
+				d.state = dsEsc
+				human = true
 			default: // secuencia malformada: se abandona y se procesa el byte normal
 				d.state = dsNormal
 				human = d.plain(c, &enter) || human
