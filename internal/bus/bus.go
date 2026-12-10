@@ -397,22 +397,36 @@ func (b *Bus) DeliveryNote(to string) string {
 	return "Está parado en un IDE (o abierto sin agentbus): lo verá cuando la persona le escriba. Se le mostró una notificación del sistema."
 }
 
+// Announced indica si exactamente esos pendientes ya se le anunciaron a un
+// agente al terminar un turno (ver MarkDelivered). No modifica nada: lo usa el
+// vigilante de agentes pasivos para no repetir un aviso que ya hizo un hook.
+func (b *Bus) Announced(id string, pending []Message) bool {
+	old, err := os.ReadFile(b.path("state", id+".delivered"))
+	return err == nil && string(old) == deliveredKey(pending)
+}
+
 // MarkDelivered recuerda qué mensajes pendientes se le anunciaron ya a un
 // agente al terminar un turno, para no hacerle seguir en bucle si no los lee.
 // Devuelve true si exactamente esos ya se habían anunciado.
 func (b *Bus) MarkDelivered(id string, pending []Message) bool {
+	if b.Announced(id, pending) {
+		return true
+	}
+	_ = os.WriteFile(b.path("state", id+".delivered"), []byte(deliveredKey(pending)), 0o600)
+	return false
+}
+
+func deliveredKey(pending []Message) string {
 	ids := make([]string, len(pending))
 	for i, m := range pending {
 		ids[i] = m.ID
 	}
-	key := strings.Join(ids, ",")
-	p := b.path("state", id+".delivered")
-	if old, err := os.ReadFile(p); err == nil && string(old) == key {
-		return true
-	}
-	_ = os.WriteFile(p, []byte(key), 0o600)
-	return false
+	return strings.Join(ids, ",")
 }
+
+// StatePath devuelve la ruta de un archivo auxiliar de estado de un agente
+// (p. ej. el ".watch" que marca que tiene vigilante de terminal).
+func (b *Bus) StatePath(id, suffix string) string { return b.path("state", id+suffix) }
 
 // expireInbox aparta los mensajes que quedaron sin leer en el buzón de un
 // agente que ya no existe, para que un agente nuevo con el mismo id no los

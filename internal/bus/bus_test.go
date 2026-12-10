@@ -144,8 +144,18 @@ func TestPruneAndReuse(t *testing.T) {
 func TestMarkDelivered(t *testing.T) {
 	b := newBus(t)
 	m1, m2 := []Message{{ID: "1"}}, []Message{{ID: "1"}, {ID: "2"}}
+	if b.Announced("a", m1) {
+		t.Fatal("nada anunciado aún")
+	}
 	if b.MarkDelivered("a", m1) || !b.MarkDelivered("a", m1) {
 		t.Fatal("la primera vez no estaba anunciado; la segunda sí")
+	}
+	if !b.Announced("a", m1) || b.Announced("a", m2) {
+		t.Fatal("Announced debería reconocer el grupo anunciado y solo ese")
+	}
+	// Announced no debe modificar la marca.
+	if !b.Announced("a", m1) {
+		t.Fatal("Announced no es de solo lectura")
 	}
 	if b.MarkDelivered("a", m2) {
 		t.Fatal("con un mensaje nuevo hay que volver a avisar")

@@ -4,6 +4,9 @@ package proc
 
 import (
 	"bytes"
+	"os/exec"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -27,4 +30,16 @@ func Alive(pid int) bool {
 	}
 	err := syscall.Kill(pid, 0)
 	return err == nil || err == syscall.EPERM
+}
+
+func ttyOf(pid int) (string, bool) {
+	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "tty=,tpgid=,pgid=").Output()
+	if err != nil {
+		return "", false
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 3 || !strings.HasPrefix(f[0], "ttys") { // "??" = sin terminal
+		return "", false
+	}
+	return "/dev/" + f[0], f[1] == f[2] // tpgid == pgid: en primer plano
 }

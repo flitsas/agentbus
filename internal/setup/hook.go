@@ -187,6 +187,9 @@ func Hook(args []string) {
 	if agent.Delivery != "passive" {
 		return // los agentes envueltos reciben los mensajes por `agentbus run`
 	}
+	// Un agente pasivo parado en una terminal no lanza ningún hook hasta que la
+	// persona escribe: el vigilante le escribe el aviso en la terminal.
+	EnsureWatcher(b, agent)
 	pending, _ := b.Pending(agent.ID)
 	if len(pending) == 0 {
 		return

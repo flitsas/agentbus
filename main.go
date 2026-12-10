@@ -77,6 +77,7 @@ Uso interno (lo lanzan la integración de shell y los clientes):
   agentbus mcp
   agentbus mcp-exec <nombre>                      lanza un servidor MCP de la biblioteca
   agentbus hook <cliente> [evento]
+  agentbus watch <agente>                         vigilante que despierta a un agente pasivo en su terminal
   agentbus update --auto                          actualización en segundo plano (deja update.log)
 `
 
@@ -128,6 +129,10 @@ func main() {
 		cmdSecrets(args)
 	case "hook":
 		setup.Hook(args)
+	case "watch":
+		if len(args) == 1 {
+			setup.Watch(args[0])
+		}
 	case "install":
 		cmdInstall(args)
 	case "uninstall":

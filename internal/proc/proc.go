@@ -64,3 +64,10 @@ func ClientAncestor() (Proc, bool) {
 	}
 	return Proc{}, false
 }
+
+// TTY devuelve el terminal desde el que se puede escribir al proceso (su
+// terminal de control, si es un pseudo-terminal) y si el proceso está en
+// primer plano en él. path es "" cuando el proceso no tiene terminal (una app
+// gráfica, un IDE) o no es un terminal donde tenga sentido teclear.
+// Sirve para despertar a un cliente parado en una terminal escribiendo en ella.
+func TTY(pid int) (path string, foreground bool) { return ttyOf(pid) }

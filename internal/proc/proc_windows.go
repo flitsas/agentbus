@@ -40,3 +40,8 @@ func Alive(pid int) bool {
 	}
 	return code == 259 // STILL_ACTIVE
 }
+
+// En Windows los clientes de terminal usan ConPTY: no hay un dispositivo al
+// que escribir desde fuera, así que los agentes pasivos solo reciben avisos
+// por hooks y notificación del sistema.
+func ttyOf(pid int) (string, bool) { return "", false }

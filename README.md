@@ -163,14 +163,14 @@ AGENTBUS_NAME=front claude             # elegir el id en lugar de claude-N
 | Modo | Cuándo | Cómo |
 |---|---|---|
 | **Envuelto con hooks** | Abierto desde la terminal: Claude Code, Codex, Cursor CLI (`agent`, `cursor-agent`), Antigravity CLI (`agy`) | Escribe el aviso en su entrada cuando un hook confirma que el turno terminó. Nunca escribe sobre un diálogo de permisos ni sobre lo que estés tecleando. |
-| **Pasivo** | Abierto sin agentbus: Claude Code en el IDE, Cursor IDE, Antigravity IDE, o un cliente lanzado sin la función de shell | Se registra solo con sus hooks. El aviso entra al empezar tu siguiente mensaje, o al terminar el turno en curso (el agente sigue una vez para leerlo). Si está parado, agentbus muestra una **notificación del sistema** para que le escribas "revisa el bus". |
+| **Pasivo** | Abierto sin agentbus: Claude Code en otra terminal o en el IDE, Cursor IDE, Antigravity IDE, o un cliente lanzado sin la función de shell | Se registra solo con sus hooks. Si está **parado en una terminal**, un vigilante escribe el aviso en ella por ti (solo cuando un hook confirma que está libre y el cliente sigue en primer plano; se desactiva con `AGENTBUS_NO_TTY_INJECT=1`). Si no, el aviso entra al empezar tu siguiente mensaje, o al terminar el turno en curso (el agente sigue una vez para leerlo). Y si está parado en un IDE gráfico, agentbus muestra una **notificación del sistema** para que le escribas "revisa el bus". |
 | **Solo aviso** | Clientes sin hooks | Cambia el título de la terminal y suena la campana. Pídele "revisa el bus" o usa `--delivery heuristic`. |
 
 En la terminal, el aviso se escribe 1-2 segundos después de llegar si el agente está libre. Cuenta como libre también tras un comando local (`/ide`, `/model`), una línea vacía o una interrupción con Esc, que no lanzan hooks: pasados 4 segundos sin actividad. Antigravity CLI no lanza ningún hook al abrirse: si la carpeta es de confianza para él, se da por libre a los 3 segundos; si no, tras su primer turno. Mover el ratón sobre la terminal no cuenta como actividad.
 
 Si un mensaje tarda, `agentbus trace <agente>` muestra sus cambios de estado y por qué se retuvo.
 
-Un agente parado en un IDE no se puede despertar desde fuera: ningún IDE permite escribir en su chat. Por eso la notificación (`notify-send` en Linux, Centro de notificaciones en macOS, aviso de Windows). Para quitarla: `AGENTBUS_NO_DESKTOP=1`.
+Un agente parado en un **IDE gráfico** no se puede despertar desde fuera: ningún IDE permite escribir en su chat. Por eso la notificación (`notify-send` en Linux, Centro de notificaciones en macOS, aviso de Windows). Para quitarla: `AGENTBUS_NO_DESKTOP=1`. En cambio, un cliente parado **en una terminal** sí se puede despertar: el vigilante (`agentbus watch`, se lanza solo) escribe el aviso en su terminal como si lo hubieras tecleado. Nunca escribe si el cliente está ocupado, esperando un permiso o en segundo plano, ni repite un aviso que ya dio un hook; en Windows no hay terminal escribible (ConPTY), así que ahí sigue la notificación.
 
 **Límite anti-bucles:** una cadena agente→agente puede tener como mucho 8 saltos (`AGENTBUS_MAX_HOPS`). Cuando una persona escribe, la cuenta vuelve a cero.
 
@@ -409,7 +409,7 @@ internal/clients/             definiciones declarativas de clientes (+ builtin/*
 internal/bus/                 buzones en archivos, registro, estado, saltos, identidad
 internal/runner/              envoltorio PTY/ConPTY, detección de inactividad e inyección
 internal/mcpserver/           servidor MCP (stdio)
-internal/setup/               install/uninstall, shell, hooks, doctor, update
+internal/setup/               install/uninstall, shell, hooks, doctor, update, vigilante de terminal
 internal/library/             biblioteca: enlaces, traducción de agentes, import, git
 internal/mcplib/              servidores MCP de la biblioteca: registro en clientes, mcp-exec, doctor
 internal/mcpcfg/              leer y escribir entradas MCP en cada formato de cliente
