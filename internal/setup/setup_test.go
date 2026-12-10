@@ -437,3 +437,17 @@ func TestGitHubCLISkipsImpostor(t *testing.T) {
 		t.Fatalf("GitHubCLI() = %q", got)
 	}
 }
+
+func TestUpdateCheckInterval(t *testing.T) {
+	if got := updateCheckInterval(); got != UpdateInterval {
+		t.Fatalf("por defecto = %v, esperado %v", got, UpdateInterval)
+	}
+	t.Setenv("AGENTBUS_UPDATE_INTERVAL", "5m")
+	if got := updateCheckInterval(); got != 5*time.Minute {
+		t.Fatalf("con variable = %v", got)
+	}
+	t.Setenv("AGENTBUS_UPDATE_INTERVAL", "no es una duración")
+	if got := updateCheckInterval(); got != UpdateInterval {
+		t.Fatalf("valor inválido debería dejar el defecto, = %v", got)
+	}
+}

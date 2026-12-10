@@ -30,6 +30,40 @@ func assetName() string {
 // GitHubCLI devuelve la ruta del GitHub CLI de verdad (ver paths.GitHubCLI).
 func GitHubCLI() string { return paths.GitHubCLI() }
 
+// latestTag devuelve la etiqueta del último release, sin descargar nada: la
+// comprobación periódica es así barata y solo se descarga cuando hay una
+// versión nueva. Usa `gh` si está (repos privados) y si no, la API pública.
+func latestTag(repo string) (string, error) {
+	if gh := GitHubCLI(); gh != "" {
+		cmd := exec.Command(gh, "release", "view", "--repo", repo, "--json", "tagName", "--jq", ".tagName")
+		cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
+		if out, err := cmd.Output(); err == nil {
+			if tag := strings.TrimSpace(string(out)); tag != "" {
+				return tag, nil
+			}
+		}
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Get("https://api.github.com/repos/" + repo + "/releases/latest")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("GitHub respondió %s (si el repo es privado, instala y autentica `gh`)", resp.Status)
+	}
+	var rel struct {
+		Tag string `json:"tag_name"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+		return "", err
+	}
+	if rel.Tag == "" {
+		return "", fmt.Errorf("no hay releases en %s", repo)
+	}
+	return rel.Tag, nil
+}
+
 // download obtiene los archivos del último release. Usa `gh` si está
 // disponible (sirve para repos privados con la sesión de GitHub de cada
 // persona) y si no, la API pública de GitHub.
@@ -240,13 +274,35 @@ func AutoUpdateDisabled() bool {
 	return os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "" || UpdateRepo() == "" || Build.Version == "" || Build.Version == "dev"
 }
 
+// updatePossible: esta compilación podría auto-actualizarse si no estuviera
+// desactivada por la persona (tiene versión y repositorio).
+func updatePossible() bool {
+	return UpdateRepo() != "" && Build.Version != "" && Build.Version != "dev"
+}
+
+// UpdateInterval: cada cuánto se comprueba si hay una versión nueva (solo se
+// pide la etiqueta; la descarga, que es lo pesado, ocurre solo si la hay).
+// AGENTBUS_UPDATE_INTERVAL lo cambia (p. ej. "1h", "5m").
+const UpdateInterval = 15 * time.Minute
+
+func updateCheckInterval() time.Duration {
+	if v := os.Getenv("AGENTBUS_UPDATE_INTERVAL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return UpdateInterval
+}
+
 func updateLog() string { return filepath.Join(paths.Home(), "update.log") }
 
-// AutoUpdate busca e instala una versión nueva sin escribir en la terminal
-// (lo hace `agentbus update --auto`, lanzado en segundo plano una vez al día).
-// Deja el resultado en ~/.agentbus/update.log.
+// AutoUpdate comprueba si hay una versión nueva y la instala, sin escribir en
+// la terminal (lo hace `agentbus update --auto`, lanzado en segundo plano cada
+// UpdateInterval al abrir un cliente). Con la auto-actualización desactivada
+// (AGENTBUS_NO_AUTOUPDATE=1) no instala, pero deja el aviso en el registro y
+// en `agentbus doctor`. Deja el resultado en ~/.agentbus/update.log.
 func AutoUpdate() {
-	if AutoUpdateDisabled() {
+	if !updatePossible() {
 		return
 	}
 	_ = os.MkdirAll(paths.Home(), 0o700)
@@ -257,6 +313,21 @@ func AutoUpdate() {
 	defer f.Close()
 	os.Setenv("GH_PROMPT_DISABLED", "1")
 	fmt.Fprintf(f, "%s buscando versión nueva de %s (actual %s)\n", time.Now().Format(time.RFC3339), UpdateRepo(), Build.Version)
+	// Primero solo la etiqueta: barato, así se puede comprobar cada pocos
+	// minutos. La descarga ocurre solo cuando hay una versión nueva.
+	tag, err := latestTag(UpdateRepo())
+	switch {
+	case err != nil:
+		fmt.Fprintf(f, "error: %v\n", err)
+		return
+	case !Newer(tag, Build.Version):
+		fmt.Fprintf(f, "sin cambios (último release: %s)\n", tag)
+		return
+	}
+	if os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "" {
+		fmt.Fprintf(f, "hay una versión nueva (%s → %s) y la auto-actualización está desactivada: actualiza con `agentbus update`\n", Build.Version, tag)
+		return
+	}
 	tag, updated, err := update(UpdateRepo(), Build.Version, f, false)
 	switch {
 	case err != nil:

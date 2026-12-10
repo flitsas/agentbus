@@ -92,6 +92,11 @@ func AutoSync(minInterval, wait time.Duration) []string {
 		due(filepath.Join(paths.Home(), "last-library"), LibraryInterval) {
 		spawnDetached("library", "sync", "--auto")
 	}
+	// Versiones nuevas: cada pocos minutos (solo se pide la etiqueta). Con la
+	// actualización desactivada también se comprueba, para dejar el aviso.
+	if updatePossible() && due(filepath.Join(paths.Home(), "last-update"), updateCheckInterval()) {
+		spawnDetached("update", "--auto")
+	}
 	if due(filepath.Join(paths.Home(), "last-daily"), 24*time.Hour) {
 		Daily()
 	}
@@ -193,16 +198,12 @@ func LastLibraryUpdate() (line string, problem bool) {
 const MessageRetention = 30 * 24 * time.Hour
 
 // Daily hace el mantenimiento diario: borra los mensajes leídos de hace más
-// de 30 días y los agentes cerrados, y busca una versión nueva de agentbus en
-// segundo plano.
+// de 30 días y los agentes cerrados, y limpia lo que dejan las actualizaciones.
 func Daily() {
 	if b, err := bus.Open(); err == nil {
 		_, _ = b.Prune(MessageRetention)
 	}
 	_ = os.Remove(Exe() + ".old") // lo que dejó una actualización en Windows
-	if !AutoUpdateDisabled() {
-		spawnDetached("update", "--auto")
-	}
 }
 
 // due indica si pasó interval desde la última vez y, si es así, lo apunta.

@@ -117,14 +117,14 @@ Para desactivarlo en una sola terminal: `AGENTBUS_DISABLE=1`. Para quitarlo del 
 | El equipo cambia la biblioteca (un merge en `flitsas/flitai`) | La trae sola en segundo plano (cada 4 horas) y la propaga a todos los clientes |
 | Cambias algo en tu copia de la biblioteca | Lo propaga a todos los clientes |
 | Un proyecto tiene carpeta `.flitai/` | Enlaza sus agentes, skills, comandos y reglas en los clientes que abras ahí (ver [Carpeta .flitai de cada proyecto](#carpeta-flitai-de-cada-proyecto)) |
-| Sale una versión nueva de agentbus | La instala sola, en segundo plano (una vez al día) |
+| Sale una versión nueva de agentbus | La instala sola, en segundo plano (se comprueba cada 15 minutos) |
 | Se acumulan mensajes | Borra los leídos con más de 30 días y los agentes ya cerrados (una vez al día) |
 
 Se comprueba cada vez que abres un cliente desde la terminal y cada vez que arranca una sesión de cualquier cliente ya conectado, también en los IDE, porque todos lanzan `agentbus mcp`. En ese segundo caso lo hace en segundo plano y como mucho cada 30 segundos.
 
 Los clientes que descartaste con `install --clients` no se tocan. Las configuraciones se escriben de forma atómica, así que un cliente nunca lee un archivo a medias.
 
-**Actualización automática:** una vez al día, al abrir un cliente, agentbus busca en segundo plano un release más nuevo, verifica su suma SHA-256, reemplaza el binario y vuelve a aplicar la instalación. Nunca baja de versión ni retrasa al cliente que se está abriendo. El resultado queda en `~/.agentbus/update.log` y en `agentbus doctor`. En repos privados usa la sesión de `gh` de cada persona. Para desactivarla: `AGENTBUS_NO_AUTOUPDATE=1`.
+**Actualización automática:** al abrir un cliente, agentbus comprueba en segundo plano si hay un release más nuevo (cada 15 minutos, y solo pide la etiqueta, así que es una llamada ligera). Si lo hay, lo descarga, verifica su suma SHA-256, reemplaza el binario y vuelve a aplicar la instalación. Nunca baja de versión ni retrasa al cliente que se está abriendo. El resultado queda en `~/.agentbus/update.log` y en `agentbus doctor`. En repos privados usa la sesión de `gh` de cada persona. Con la actualización desactivada (`AGENTBUS_NO_AUTOUPDATE=1`) no instala nada, pero sigue comprobando y `agentbus doctor` te avisa cuando haya una versión nueva para que actualices con `agentbus update`. El intervalo se cambia con `AGENTBUS_UPDATE_INTERVAL` (p. ej. `1h`).
 
 Mantenimiento:
 - `agentbus update` actualiza ya al último release.

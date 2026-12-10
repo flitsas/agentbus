@@ -39,16 +39,18 @@ func Doctor(version string) int {
 		ok(false, "agentbus está en el PATH", "añade "+filepath.Dir(bin)+" al PATH (el instalador lo hace)")
 	}
 	switch {
-	case os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "":
-		info("actualización automática: desactivada (AGENTBUS_NO_AUTOUPDATE)")
-	case AutoUpdateDisabled():
+	case !updatePossible():
 		info("actualización automática: no disponible en esta compilación (sin versión o sin repositorio)")
 	default:
 		last := LastUpdate()
 		if last == "" {
 			last = "todavía no se ha comprobado"
 		}
-		info("actualización automática: diaria desde %s — %s", UpdateRepo(), last)
+		if os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "" {
+			info("actualización automática: desactivada (AGENTBUS_NO_AUTOUPDATE); se comprueba cada %s y se avisa si hay una nueva — %s", updateCheckInterval(), last)
+		} else {
+			info("actualización automática: cada %s desde %s — %s", updateCheckInterval(), UpdateRepo(), last)
+		}
 	}
 	b, err := bus.Open()
 	ok(err == nil, "bus accesible en "+paths.Home(), fmt.Sprint(err))
