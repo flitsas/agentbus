@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -57,7 +56,7 @@ type session struct {
 	outMu        sync.Mutex
 	lastOutput   atomic.Int64 // unix nanos
 	lastInput    atomic.Int64
-	draftDirty   atomic.Bool  // la persona escribió algo y aún no lo envió
+	draft        draftTracker // caracteres que la persona escribió y aún no envió
 	bracketPaste atomic.Bool  // el cliente activó bracketed paste (ESC[?2004h)
 	beforeInput  atomic.Value // estado antes del último Enter o Esc de la persona
 }
@@ -217,22 +216,15 @@ func (s *session) copyOutput() {
 	}
 }
 
-// terminalReport: entrada que genera la terminal sola, no la persona: eventos
-// del ratón (SGR y X10) y de foco.
-var terminalReport = regexp.MustCompile(`^(?:\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[M[\x20-\xff]{3}|\x1b\[[IO])+$`)
-
 func (s *session) copyInput() {
 	buf := make([]byte, 4096)
 	for {
 		n, err := os.Stdin.Read(buf)
 		if n > 0 {
 			chunk := buf[:n]
-			if !terminalReport.Match(chunk) {
-				// Mover el ratón o cambiar de ventana no es escribir: algunos
-				// clientes (Claude Code) piden esos eventos a la terminal.
-				s.lastInput.Store(now())
-				s.trackDraft(chunk)
-			}
+			// Mover el ratón o cambiar de ventana no es escribir: algunos
+			// clientes (Claude Code) piden esos eventos a la terminal.
+			s.trackDraft(chunk)
 			if _, werr := s.pty.Write(chunk); werr != nil {
 				return
 			}
@@ -249,6 +241,11 @@ func (s *session) copyInput() {
 // trackDraft sigue si hay un borrador a medio escribir, para no inyectar
 // mensajes encima de lo que la persona está tecleando.
 func (s *session) trackDraft(chunk []byte) {
+	human, enter := s.draft.feed(chunk)
+	if !human {
+		return // solo reportes de la terminal
+	}
+	s.lastInput.Store(now())
 	if len(chunk) == 1 && chunk[0] == 0x1b {
 		// Esc: interrumpe el turno o cierra un menú. Claude Code no lanza
 		// el hook Stop al interrumpir, así que hay que deducirlo (ver inputDone).
@@ -257,26 +254,14 @@ func (s *session) trackDraft(chunk []byte) {
 		}
 		return
 	}
-	if len(chunk) > 0 && chunk[0] == 0x1b {
-		// Flechas, teclas de función, etc.: no cambian el borrador.
-		return
-	}
-	for _, c := range chunk {
-		switch {
-		case c == '\r' || c == '\n':
-			// La persona envió algo: el agente pasa a estar ocupado (hasta que
-			// un hook lo confirme o se vea que no empezó ningún turno) y la
-			// cadena de saltos agente→agente vuelve a empezar.
-			s.draftDirty.Store(false)
-			if st := s.b.GetState(s.agent.ID).State; st == "idle" || st == "unknown" {
-				s.markInput(st)
-			}
-			_ = s.b.SetHops(s.agent.ID, 0)
-		case c == 0x03 || c == 0x15: // Ctrl+C, Ctrl+U
-			s.draftDirty.Store(false)
-		case c >= 0x20 && c != 0x7f:
-			s.draftDirty.Store(true)
+	if enter {
+		// La persona envió algo: el agente pasa a estar ocupado (hasta que
+		// un hook lo confirme o se vea que no empezó ningún turno) y la
+		// cadena de saltos agente→agente vuelve a empezar.
+		if st := s.b.GetState(s.agent.ID).State; st == "idle" || st == "unknown" {
+			s.markInput(st)
 		}
+		_ = s.b.SetHops(s.agent.ID, 0)
 	}
 }
 
@@ -302,7 +287,7 @@ func (s *session) canInject() (bool, string) {
 	switch {
 	case s.opts.Delivery == "notify":
 		return false, "modo solo aviso"
-	case s.draftDirty.Load():
+	case s.draft.Len() > 0:
 		return false, "hay texto a medio escribir en la entrada"
 	case !s.quietFor(s.opts.Idle):
 		return false, "la terminal no está en silencio"
@@ -403,13 +388,21 @@ func (s *session) inject(pending []bus.Message) {
 	s.lastInput.Store(now())
 }
 
+// heldRepeat: cada cuánto se repite en el registro el motivo de la retención;
+// heldEscalate: tras cuánto se avisa a la persona con una notificación.
+const (
+	heldRepeat   = 30 * time.Second
+	heldEscalate = 45 * time.Second
+)
+
 func (s *session) loop(stop <-chan struct{}) {
 	tick := time.NewTicker(700 * time.Millisecond)
 	defer tick.Stop()
 	lastBeat := time.Now()
 	notified := map[string]bool{}
 	titledCount := -1
-	held, heldAt := "", time.Time{} // por qué se retiene un mensaje (para el registro)
+	held, heldAt := "", time.Time{}            // por qué se retiene un mensaje (para el registro)
+	heldSince, escalated := time.Time{}, false // desde cuándo se retiene y si ya se avisó a la persona
 	for {
 		select {
 		case <-stop:
@@ -433,17 +426,28 @@ func (s *session) loop(stop <-chan struct{}) {
 		if len(fresh) > 0 {
 			ok, why := s.canInject()
 			if ok {
-				held = ""
+				held, heldSince, escalated = "", time.Time{}, false
 				s.inject(pending)
 				for _, m := range pending {
 					notified[m.ID] = true
 				}
 				continue
 			}
-			if why != held && time.Since(heldAt) >= 5*time.Second {
+			if heldSince.IsZero() {
+				heldSince = time.Now()
+			}
+			// Registrar el motivo al cambiar (sin parpadeos) y repetirlo
+			// mientras siga retenido, para que el registro no se quede mudo.
+			if (why != held && time.Since(heldAt) >= 5*time.Second) || time.Since(heldAt) >= heldRepeat {
 				held, heldAt = why, time.Now()
 				s.b.Trace(s.agent.ID, "mensaje retenido: %s", why)
 			}
+			if !escalated && time.Since(heldSince) >= heldEscalate {
+				escalated = true // una sola vez por grupo de mensajes retenidos
+				bus.DesktopNotify("agentbus: mensaje para "+s.agent.ID+" retenido", why)
+			}
+		} else {
+			held, heldSince, escalated = "", time.Time{}, false
 		}
 		// Si no se puede inyectar, avisar con el título de la terminal y una campana.
 		if len(pending) != titledCount {

@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// DesktopNotify es desktopNotify para otros paquetes (el runner avisa de mensajes retenidos).
+func DesktopNotify(title, body string) { desktopNotify(title, body) }
+
 // desktopNotify muestra una notificación del sistema, sin esperar ni fallar.
 // Sirve para los agentes que no se pueden despertar solos (un IDE parado):
 // la persona ve que tiene un mensaje y se lo dice. AGENTBUS_NO_DESKTOP=1 la
