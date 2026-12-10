@@ -46,8 +46,13 @@ Cada persona del equipo lo hace **una sola vez** en cada equipo. Son unos cinco 
 
 **Linux y macOS**
 ```bash
-gh release download --repo flitsas/agentbus --pattern install.sh -O - | sh
+# Busca el GitHub CLI de verdad (puede haber otro programa llamado "gh" antes en el PATH)
+for g in "$(command -v gh)" /usr/bin/gh /usr/local/bin/gh /opt/homebrew/bin/gh /home/linuxbrew/.linuxbrew/bin/gh; do
+  [ -x "$g" ] && "$g" --version 2>/dev/null | grep -q '^gh version' && break
+done
+"$g" release download --repo flitsas/agentbus --pattern install.sh -O - | sh
 ```
+Si tu `gh` está en otra ruta, usa esa ruta en el último comando y fíjala para el instalador con `AGENTBUS_GH=/ruta/a/gh` delante del `| sh` (por ejemplo: `... -O - | AGENTBUS_GH=/ruta/a/gh sh`).
 
 **Windows** (PowerShell normal, sin administrador)
 ```powershell
@@ -80,7 +85,7 @@ Abre dos clientes, por ejemplo `claude` en una terminal y `agy` en otra, y píde
 | `release not found`, `HTTP 404` o `Could not resolve to a Repository` | Tu cuenta de `gh` no tiene acceso al repo. Revisa `gh auth status` y pide acceso a la organización. |
 | `agentbus: command not found` | Abre una terminal nueva. En Linux y macOS, comprueba que `~/.local/bin` esté en el `PATH`. |
 | Windows: "la ejecución de scripts está deshabilitada" | Ejecuta `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` y abre una terminal nueva. |
-| Hay otro programa llamado `gh` antes en el `PATH` | Usa la ruta completa del GitHub CLI, por ejemplo `/usr/bin/gh release download ...`. agentbus lo encuentra solo al actualizarse. |
+| Hay otro programa llamado `gh` antes en el `PATH` (`ModuleNotFoundError`, `from git import Repo`...) | Ese `gh` no es el GitHub CLI. El comando de instalación de arriba lo detecta y usa el de verdad (`/usr/bin/gh`, Homebrew...); si está en otra ruta, fíjala con `AGENTBUS_GH=/ruta/a/gh`. agentbus lo encuentra solo al actualizarse. |
 | `doctor` dice que la biblioteca "no es el repo del equipo" | Tenías una biblioteca local con contenido propio. `agentbus library clone` la aparta a `~/.flitAi.local-<fecha>` y trae la del equipo. |
 | `doctor` muestra un error en la actualización de la biblioteca | Normalmente son commits o cambios tuyos sin subir en `~/.flitAi`. Súbelos con un PR o descártalos, y ejecuta `agentbus library sync`. |
 | Un mensaje tarda en llegar | `agentbus trace <agente>` muestra por qué se retuvo. |

@@ -6,7 +6,8 @@
 # El repositorio es privado: hace falta el GitHub CLI (gh) con sesión iniciada
 # en una cuenta con acceso a la organización (`gh auth login`).
 # Variables opcionales: AGENTBUS_REPO (por defecto flitsas/agentbus),
-#   AGENTBUS_BIN_DIR, AGENTBUS_LIBRARY, AGENTBUS_DOWNLOAD_URL.
+#   AGENTBUS_BIN_DIR, AGENTBUS_LIBRARY, AGENTBUS_DOWNLOAD_URL,
+#   AGENTBUS_GH (ruta de gh.exe, si no está en el PATH ni en las habituales).
 #
 # Consejo: activa el "Modo de desarrollador" de Windows para que la biblioteca
 # use enlaces simbólicos (si no, usa junctions y copias, que también funcionan).
@@ -20,17 +21,35 @@ $asset = "agentbus_windows_$arch.exe"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("agentbus-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 
+# El GitHub CLI de verdad: puede haber otro programa llamado "gh" antes en el
+# PATH. Solo vale el que responde "gh version"; se busca y se fija la ruta.
+function Find-Gh {
+    if ($env:AGENTBUS_GH) {
+        if ((Test-Path $env:AGENTBUS_GH) -and ((& $env:AGENTBUS_GH --version 2>$null) -match '^gh version')) { return $env:AGENTBUS_GH }
+        throw "AGENTBUS_GH ($env:AGENTBUS_GH) no existe o no es el GitHub CLI."
+    }
+    $candidates = @()
+    $cmd = Get-Command gh -ErrorAction SilentlyContinue
+    if ($cmd) { $candidates += $cmd.Source }
+    $candidates += @("$env:ProgramFiles\GitHub CLI\gh.exe", "${env:ProgramFiles(x86)}\GitHub CLI\gh.exe")
+    foreach ($g in $candidates) {
+        if ($g -and (Test-Path $g) -and ((& $g --version 2>$null) -match '^gh version')) { return $g }
+    }
+    return $null
+}
+
 try {
     Write-Host "Descargando $asset de $Repo..."
-    $gh = Get-Command gh -ErrorAction SilentlyContinue
+    $gh = Find-Gh
     if ($env:AGENTBUS_DOWNLOAD_URL) {
         Invoke-WebRequest "$env:AGENTBUS_DOWNLOAD_URL/$asset" -OutFile (Join-Path $tmp $asset) -UseBasicParsing
         Invoke-WebRequest "$env:AGENTBUS_DOWNLOAD_URL/checksums.txt" -OutFile (Join-Path $tmp 'checksums.txt') -UseBasicParsing
     } elseif ($gh) {
-        & $gh.Source release download --repo $Repo --pattern $asset --pattern checksums.txt --dir $tmp
+        Write-Host "(usando el GitHub CLI de $gh)"
+        & $gh release download --repo $Repo --pattern $asset --pattern checksums.txt --dir $tmp
         if ($LASTEXITCODE -ne 0) { throw "No se pudo descargar de $Repo. ¿Ejecutaste 'gh auth login' con una cuenta de la organización?" }
     } else {
-        throw "Falta el GitHub CLI: instálalo con 'winget install GitHub.cli', ejecuta 'gh auth login' y vuelve a intentarlo."
+        throw "Falta el GitHub CLI: instálalo con 'winget install GitHub.cli', ejecuta 'gh auth login' y vuelve a intentarlo. Si está en otra ruta, fíjala con AGENTBUS_GH."
     }
 
     $line = Get-Content (Join-Path $tmp 'checksums.txt') | Where-Object { ($_ -split '\s+')[1] -eq $asset }

@@ -8,14 +8,25 @@
 #
 # Variables opcionales: AGENTBUS_REPO (por defecto flitsas/agentbus),
 #   AGENTBUS_BIN_DIR (por defecto ~/.local/bin), AGENTBUS_LIBRARY (dónde guardar
-#   la biblioteca), AGENTBUS_DOWNLOAD_URL (mirror interno con los mismos archivos).
+#   la biblioteca), AGENTBUS_DOWNLOAD_URL (mirror interno con los mismos archivos),
+#   AGENTBUS_GH (ruta del GitHub CLI, si no está en el PATH ni en las habituales).
 set -eu
 
 REPO="${AGENTBUS_REPO:-flitsas/agentbus}"
 BIN_DIR="${AGENTBUS_BIN_DIR:-$HOME/.local/bin}"
 
-# El GitHub CLI de verdad: puede haber otro programa llamado "gh" antes en el PATH.
+# El GitHub CLI de verdad: puede haber otro programa llamado "gh" antes en el
+# PATH (un script personal, otro tool...). Solo vale el que responde
+# "gh version"; se busca en el PATH y en las ubicaciones habituales, y se fija
+# la ruta encontrada (o la de AGENTBUS_GH) para toda la instalación.
 find_gh() {
+  if [ -n "${AGENTBUS_GH:-}" ]; then
+    if [ -x "$AGENTBUS_GH" ] && "$AGENTBUS_GH" --version 2>/dev/null | grep -q '^gh version'; then
+      echo "$AGENTBUS_GH"; return 0
+    fi
+    echo "AGENTBUS_GH=$AGENTBUS_GH no existe o no es el GitHub CLI (no responde 'gh version')." >&2
+    return 1
+  fi
   for g in "$(command -v gh 2>/dev/null || true)" /usr/bin/gh /usr/local/bin/gh /opt/homebrew/bin/gh /home/linuxbrew/.linuxbrew/bin/gh; do
     if [ -n "$g" ] && [ -x "$g" ] && "$g" --version 2>/dev/null | grep -q '^gh version'; then
       echo "$g"; return 0
@@ -38,16 +49,23 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 echo "Descargando $asset de $REPO..."
+if ! GH=$(find_gh); then
+  # Con AGENTBUS_GH inválido no se sigue: el aviso ya salió por stderr.
+  [ -n "${AGENTBUS_GH:-}" ] && exit 1
+  GH=""
+fi
 if [ -n "${AGENTBUS_DOWNLOAD_URL:-}" ]; then
   curl -fsSL "$AGENTBUS_DOWNLOAD_URL/$asset" -o "$tmp/$asset"
   curl -fsSL "$AGENTBUS_DOWNLOAD_URL/checksums.txt" -o "$tmp/checksums.txt"
-elif GH=$(find_gh) && "$GH" auth status >/dev/null 2>&1; then
+elif [ -n "$GH" ] && "$GH" auth status >/dev/null 2>&1; then
+  echo "(usando el GitHub CLI de $GH)"
   "$GH" release download --repo "$REPO" --pattern "$asset" --pattern checksums.txt --dir "$tmp"
 elif curl -fsSL "https://github.com/$REPO/releases/latest/download/checksums.txt" -o "$tmp/checksums.txt" 2>/dev/null; then
   curl -fsSL "https://github.com/$REPO/releases/latest/download/$asset" -o "$tmp/$asset"
 else
   echo "No se pudo descargar de $REPO. El repositorio es privado: instala el GitHub CLI" >&2
   echo "(https://cli.github.com) y ejecuta \`gh auth login\` con una cuenta de la organización." >&2
+  echo "Si \`gh\` está instalado en otra ruta, fíjala con AGENTBUS_GH=/ruta/a/gh." >&2
   exit 1
 fi
 
