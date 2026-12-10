@@ -85,11 +85,11 @@ func saveProjects(m map[string][]Link) error {
 
 // projectPath valida una ruta de la definición del cliente: relativa y sin "..".
 func projectPath(root, rel string) (string, bool) {
-	rel = filepath.FromSlash(rel)
-	if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(rel, "~") || strings.Contains(rel, "..") {
+	if rel == "" || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`) ||
+		strings.HasPrefix(rel, "~") || strings.Contains(rel, "..") {
 		return "", false
 	}
-	return filepath.Join(root, rel), true
+	return filepath.Join(root, filepath.FromSlash(rel)), true
 }
 
 // SyncProjectAt sincroniza el proyecto que contiene dir, si lo hay. Pensado

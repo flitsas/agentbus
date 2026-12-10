@@ -339,7 +339,8 @@ func (c *Client) validate() error {
 			dirs = append(dirs, r.Dir)
 		}
 		for _, d := range dirs {
-			if d == "" || filepath.IsAbs(d) || strings.HasPrefix(d, "~") || strings.HasPrefix(d, "{") || strings.Contains(d, "..") {
+			if d == "" || filepath.IsAbs(d) || filepath.VolumeName(d) != "" || strings.HasPrefix(d, "/") || strings.HasPrefix(d, `\`) ||
+				strings.HasPrefix(d, "~") || strings.HasPrefix(d, "{") || strings.Contains(d, "..") {
 				return fmt.Errorf("project: %q debe ser una ruta relativa a la raíz del proyecto, sin \"..\"", d)
 			}
 		}
