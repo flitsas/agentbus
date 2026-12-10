@@ -1,0 +1,7 @@
+{
+  "description": "Playwright: navegador para pruebas end-to-end. Solo en los clientes que lo usan.",
+  "command": "npx",
+  "args": ["-y", "@playwright/mcp@0.0.86", "--isolated"],
+  "clients": ["claude", "cursor"],
+  "requires": ["node"]
+}

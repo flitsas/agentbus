@@ -1,0 +1,29 @@
+# Releases: `git tag v0.2.0 && git push --tags` → GitHub Actions publica los
+# binarios sueltos (agentbus_<os>_<arch>[.exe]) y checksums.txt.
+version: 2
+project_name: agentbus
+
+builds:
+  - id: agentbus
+    main: .
+    binary: agentbus
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }} -X main.repo={{ .Env.GITHUB_REPOSITORY }} -X agentbus/internal/paths.defaultLibrary=~/.flitAi
+
+archives:
+  - formats: [binary]
+    name_template: "agentbus_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  extra_files:
+    - glob: scripts/install.sh
+    - glob: scripts/install.ps1
+
+changelog:
+  sort: asc

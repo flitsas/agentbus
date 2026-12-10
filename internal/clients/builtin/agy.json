@@ -1,0 +1,78 @@
+{
+  "id": "agy",
+  "name": "Antigravity CLI",
+  "commands": [
+    "agy"
+  ],
+  "detect": [
+    "~/.gemini/antigravity-cli",
+    "~/.gemini/config"
+  ],
+  "wrap": true,
+  "passthrough": {
+    "flags": [
+      "-p",
+      "--print",
+      "--prompt",
+      "-h",
+      "--help"
+    ],
+    "subcommands": [
+      "changelog",
+      "help",
+      "install",
+      "models",
+      "plugin",
+      "plugins",
+      "update"
+    ]
+  },
+  "delivery": "hooks",
+  "identify": {
+    "payload_contains": {
+      "artifactDirectoryPath": "antigravity-cli"
+    },
+    "only": true
+  },
+  "mcp": {
+    "format": "json",
+    "path": "~/.gemini/config/mcp_config.json",
+    "url_key": "serverUrl"
+  },
+  "hooks": {
+    "format": "antigravity",
+    "path": "~/.gemini/config/hooks.json",
+    "events": {
+      "SessionStart": "idle",
+      "PreInvocation": "busy",
+      "Stop": "idle"
+    }
+  },
+  "permissions": {
+    "path": "~/.gemini/antigravity-cli/settings.json",
+    "allow": [
+      "mcp(agentbus/*)"
+    ]
+  },
+  "start_idle": {
+    "trusted_path": "~/.gemini/antigravity-cli/settings.json",
+    "trusted_key": "trustedWorkspaces"
+  },
+  "skills": [
+    "~/.gemini/config/skills"
+  ],
+  "agents": [
+    {
+      "dir": "~/.gemini/antigravity-cli/agents",
+      "format": "antigravity"
+    }
+  ],
+  "slash_commands": [
+    "~/.gemini/config/global_workflows"
+  ],
+  "rules": [
+    {
+      "path": "~/.gemini/GEMINI.md"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "id": "codex",
+  "name": "Codex CLI",
+  "commands": [
+    "codex"
+  ],
+  "detect": [
+    "{env:CODEX_HOME|~/.codex}"
+  ],
+  "wrap": true,
+  "passthrough": {
+    "flags": [
+      "-V",
+      "--version",
+      "-h",
+      "--help"
+    ],
+    "subcommands": [
+      "exec",
+      "e",
+      "login",
+      "logout",
+      "mcp",
+      "mcp-server",
+      "app-server",
+      "completion",
+      "apply",
+      "a",
+      "sandbox",
+      "debug",
+      "cloud",
+      "features",
+      "help"
+    ]
+  },
+  "delivery": "hooks",
+  "mcp": {
+    "format": "codex-toml",
+    "path": "{env:CODEX_HOME|~/.codex}/config.toml"
+  },
+  "hooks": {
+    "format": "codex-notify",
+    "path": "{env:CODEX_HOME|~/.codex}/config.toml",
+    "events": {
+      "agent-turn-complete": "idle"
+    }
+  },
+  "skills": [
+    "{env:CODEX_HOME|~/.codex}/skills"
+  ],
+  "slash_commands": [
+    "{env:CODEX_HOME|~/.codex}/prompts"
+  ],
+  "rules": [
+    {
+      "path": "{env:CODEX_HOME|~/.codex}/AGENTS.md"
+    }
+  ]
+}

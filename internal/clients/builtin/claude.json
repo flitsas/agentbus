@@ -1,0 +1,72 @@
+{
+  "id": "claude",
+  "name": "Claude Code",
+  "commands": [
+    "claude"
+  ],
+  "detect": [
+    "~/.claude"
+  ],
+  "wrap": true,
+  "passthrough": {
+    "flags": [
+      "-p",
+      "--print",
+      "-v",
+      "--version",
+      "-h",
+      "--help"
+    ],
+    "subcommands": [
+      "mcp",
+      "config",
+      "update",
+      "doctor",
+      "install",
+      "setup-token",
+      "plugin",
+      "migrate-installer",
+      "api-key"
+    ]
+  },
+  "delivery": "hooks",
+  "mcp": {
+    "format": "command",
+    "path": "~/.claude.json",
+    "typed": true,
+    "projects_key": "projects",
+    "add": ["claude", "mcp", "add-json", "--scope", "user", "{name}", "{json}"],
+    "remove": ["claude", "mcp", "remove", "--scope", "user", "{name}"]
+  },
+  "hooks": {
+    "format": "claude",
+    "path": "~/.claude/settings.json",
+    "events": {
+      "SessionStart": "idle",
+      "UserPromptSubmit": "busy",
+      "Stop": "idle",
+      "Notification": "notification",
+      "SessionEnd": "end"
+    },
+    "allow": [
+      "mcp__agentbus"
+    ]
+  },
+  "skills": [
+    "~/.claude/skills"
+  ],
+  "agents": [
+    {
+      "dir": "~/.claude/agents",
+      "format": "markdown"
+    }
+  ],
+  "slash_commands": [
+    "~/.claude/commands"
+  ],
+  "rules": [
+    {
+      "path": "~/.claude/CLAUDE.md"
+    }
+  ]
+}

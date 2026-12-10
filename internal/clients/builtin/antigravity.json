@@ -1,0 +1,33 @@
+{
+  "id": "antigravity",
+  "name": "Antigravity IDE",
+  "detect": [
+    "~/.gemini/antigravity",
+    "~/.gemini/antigravity-ide"
+  ],
+  "mcp": {
+    "format": "json",
+    "path": "~/.gemini/config/mcp_config.json",
+    "url_key": "serverUrl"
+  },
+  "hooks": {
+    "format": "antigravity",
+    "path": "~/.gemini/config/hooks.json",
+    "events": {
+      "SessionStart": "idle",
+      "PreInvocation": "busy",
+      "Stop": "idle"
+    }
+  },
+  "skills": [
+    "~/.gemini/config/skills"
+  ],
+  "slash_commands": [
+    "~/.gemini/config/global_workflows"
+  ],
+  "rules": [
+    {
+      "path": "~/.gemini/GEMINI.md"
+    }
+  ]
+}

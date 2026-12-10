@@ -1,0 +1,152 @@
+package setup
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"agentbus/internal/bus"
+	"agentbus/internal/clients"
+	"agentbus/internal/library"
+	"agentbus/internal/mcplib"
+	"agentbus/internal/paths"
+)
+
+// Doctor revisa la instalación global. Devuelve el número de problemas.
+// No ejecuta los clientes (algunos, como los IDE, abrirían una ventana).
+func Doctor(version string) int {
+	problems := 0
+	ok := func(cond bool, label, fix string) {
+		if cond {
+			fmt.Printf("  ✓ %s\n", label)
+			return
+		}
+		problems++
+		fmt.Printf("  ✗ %s\n      → %s\n", label, fix)
+	}
+	info := func(format string, a ...any) { fmt.Printf("  · "+format+"\n", a...) }
+
+	fmt.Printf("agentbus %s — %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
+	bin := Exe()
+	info("binario: %s", bin)
+	if p, err := exec.LookPath("agentbus"); err == nil {
+		r, _ := filepath.EvalSymlinks(p)
+		ok(r == bin || p == bin, "agentbus en el PATH apunta a este binario", "hay otra copia en "+p+": bórrala o reinstala")
+	} else {
+		ok(false, "agentbus está en el PATH", "añade "+filepath.Dir(bin)+" al PATH (el instalador lo hace)")
+	}
+	switch {
+	case os.Getenv("AGENTBUS_NO_AUTOUPDATE") != "":
+		info("actualización automática: desactivada (AGENTBUS_NO_AUTOUPDATE)")
+	case AutoUpdateDisabled():
+		info("actualización automática: no disponible en esta compilación (sin versión o sin repositorio)")
+	default:
+		last := LastUpdate()
+		if last == "" {
+			last = "todavía no se ha comprobado"
+		}
+		info("actualización automática: diaria desde %s — %s", UpdateRepo(), last)
+	}
+	b, err := bus.Open()
+	ok(err == nil, "bus accesible en "+paths.Home(), fmt.Sprint(err))
+
+	all, errs := clients.Load()
+	fmt.Println("\nClientes:")
+	for _, e := range errs {
+		ok(false, "definición inválida", e.Error())
+	}
+	for _, c := range all {
+		if !c.Installed() {
+			info("%-22s no instalado", c.Name)
+			continue
+		}
+		mcp, hooks := Configured(c)
+		var parts []string
+		if p, found := c.Binary(); found {
+			parts = append(parts, p)
+		}
+		label := fmt.Sprintf("%-22s %s", c.Name, strings.Join(parts, " "))
+		switch {
+		case c.MCP != nil && !mcp:
+			ok(false, label, "falta el MCP: ejecuta `agentbus install`")
+		case len(c.Hooks) > 0 && !hooks:
+			ok(false, label, "faltan los hooks: ejecuta `agentbus install`")
+		default:
+			mode := c.Delivery
+			switch {
+			case len(c.Hooks) == 0 && c.Wrap:
+				mode += " (sin hooks: solo avisos en el título)"
+			case len(c.Hooks) > 0 && !c.Wrap:
+				mode = "hooks, al empezar o terminar cada turno"
+			}
+			ok(true, label+"  [entrega: "+mode+"]", "")
+		}
+		if c.Source != "incluido" {
+			info("  definición: %s", c.Source)
+		}
+	}
+
+	fmt.Println("\nIntegración con el shell:")
+	if rc := ShellInstalled(); len(rc) > 0 {
+		ok(true, "cargada desde "+strings.Join(rc, ", "), "")
+	} else {
+		ok(false, "no instalada", "ejecuta `agentbus install` (o usa `agentbus run <cliente>`)")
+	}
+
+	fmt.Println("\nBiblioteca compartida:")
+	origin := "por defecto"
+	if os.Getenv("AGENTBUS_LIBRARY") != "" {
+		origin = "AGENTBUS_LIBRARY"
+	} else if paths.LibrarySetting(runtime.GOOS) != "" {
+		origin = "config.json"
+	}
+	info("%s (%s%s)", paths.Library(), origin, map[bool]string{true: ", repo git", false: ""}[library.IsGit()])
+	info("%d skills, %d agentes, %d enlaces en clientes", len(library.Skills()), len(library.Agents()), len(library.Status()))
+	r := library.Sync(all)
+	for _, c := range r.Conflicts {
+		info("conflicto: %s", c)
+	}
+	for _, e := range r.Errors {
+		ok(false, "enlace", e.Error())
+	}
+
+	fmt.Println("\nServidores MCP de la biblioteca (" + mcplib.Dir() + "):")
+	findings := mcplib.Diagnose(all)
+	if len(findings) == 0 {
+		info("ninguno: añade definiciones <nombre>.json en esa carpeta")
+	}
+	for _, f := range findings {
+		if f.Info {
+			info("%s", f.Label)
+			continue
+		}
+		ok(f.OK, f.Label, f.Fix)
+	}
+	for _, c := range r.MCP.Conflicts {
+		info("conflicto: %s", c)
+	}
+	for _, e := range r.MCP.Errors {
+		ok(false, "MCP", e.Error())
+	}
+
+	if b != nil {
+		fmt.Println("\nAgentes conectados:")
+		agents, _ := b.Agents()
+		if len(agents) == 0 {
+			info("ninguno: abre un cliente (p. ej. `claude`) en cualquier terminal")
+		}
+		for _, a := range agents {
+			info("%s (%s) estado=%s entrega=%s dir=%s", a.ID, a.Client, b.GetState(a.ID).State, a.Delivery, a.Cwd)
+		}
+	}
+	fmt.Println()
+	if problems == 0 {
+		fmt.Println("Todo listo.")
+	} else {
+		fmt.Printf("%d problema(s).\n", problems)
+	}
+	return problems
+}

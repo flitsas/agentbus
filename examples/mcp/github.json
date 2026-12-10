@@ -1,0 +1,8 @@
+{
+  "description": "Ejemplo con secreto: cada persona ejecuta una vez `agentbus secrets set GITHUB_TOKEN`.",
+  "command": "docker",
+  "args": ["run", "-i", "--rm", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN", "ghcr.io/github/github-mcp-server"],
+  "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "${secret:GITHUB_TOKEN}" },
+  "requires": ["docker"],
+  "disabled": true
+}

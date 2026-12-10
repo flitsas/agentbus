@@ -1,0 +1,14 @@
+{
+  "id": "gemini",
+  "name": "Gemini CLI",
+  "commands": ["gemini"],
+  "detect": ["~/.gemini/settings.json"],
+  "wrap": true,
+  "passthrough": {
+    "flags": ["-p", "--prompt", "-v", "--version", "-h", "--help"],
+    "subcommands": ["mcp", "extensions"]
+  },
+  "delivery": "notify",
+  "mcp": {"format": "json", "path": "~/.gemini/settings.json"},
+  "skills": ["~/.gemini/skills"]
+}

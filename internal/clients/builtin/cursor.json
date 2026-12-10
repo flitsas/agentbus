@@ -1,0 +1,90 @@
+{
+  "id": "cursor",
+  "name": "Cursor (cursor-agent e IDE)",
+  "commands": [
+    "cursor-agent",
+    "agent"
+  ],
+  "detect": [
+    "~/.cursor"
+  ],
+  "wrap": true,
+  "passthrough": {
+    "flags": [
+      "-p",
+      "--print",
+      "-v",
+      "--version",
+      "-h",
+      "--help",
+      "--list-models"
+    ],
+    "subcommands": [
+      "login",
+      "logout",
+      "status",
+      "whoami",
+      "mcp",
+      "update",
+      "upgrade",
+      "ls",
+      "about",
+      "install-shell-integration",
+      "uninstall-shell-integration",
+      "create-chat",
+      "generate-rule",
+      "rule",
+      "help",
+      "inspect",
+      "host-server",
+      "completions"
+    ]
+  },
+  "delivery": "hooks",
+  "identify": {
+    "env": [
+      "GROK_SESSION_ID",
+      "CURSOR_VERSION"
+    ],
+    "payload": [
+      "cursor_version"
+    ]
+  },
+  "mcp": {
+    "format": "json",
+    "path": "~/.cursor/mcp.json"
+  },
+  "hooks": [
+    {
+      "format": "cursor",
+      "path": "~/.cursor/hooks.json",
+      "events": {
+        "beforeSubmitPrompt": "busy",
+        "stop": "idle"
+      }
+    },
+    {
+      "format": "claude",
+      "path": "~/.grok/hooks/agentbus.json",
+      "events": {
+        "SessionStart": "idle",
+        "UserPromptSubmit": "busy",
+        "Stop": "idle",
+        "Notification": "notification",
+        "SessionEnd": "end"
+      }
+    }
+  ],
+  "skills": [
+    "~/.cursor/skills"
+  ],
+  "agents": [
+    {
+      "dir": "~/.cursor/agents",
+      "format": "markdown"
+    }
+  ],
+  "slash_commands": [
+    "~/.cursor/commands"
+  ]
+}

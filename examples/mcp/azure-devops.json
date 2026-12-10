@@ -1,0 +1,7 @@
+{
+  "description": "Azure DevOps (servidor oficial de Microsoft). Usa la sesión de `az login` de cada persona: no necesita tokens.",
+  "command": "npx",
+  "args": ["-y", "@azure-devops/mcp@2.11.1", "MiOrganizacion", "-a", "azcli",
+           "-d", "core", "work", "work-items", "repositories", "pipelines", "wiki"],
+  "requires": ["node", "az"]
+}
