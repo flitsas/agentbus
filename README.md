@@ -56,13 +56,27 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\install.ps1"
 ```
 Recomendado en Windows: activa el **Modo de desarrollador** (Configuración → Sistema → Para programadores) para que la biblioteca use enlaces simbólicos. Sin él también funciona, con junctions y copias.
 
-### 3. Comprobar
+### 3. Clonar la biblioteca del equipo
+
+```bash
+agentbus library clone git@github.com:flitsas/flitai.git
+```
+
+Si ya tenías una biblioteca local con contenido propio, no se pierde: se aparta a `~/.flitAi.local-<fecha>` y el clon del equipo toma su lugar. A partir de ahí, los cambios del equipo se reciben con:
+
+```bash
+agentbus library sync     # git pull + volver a enlazar en los clientes
+```
+
+Abrir un cliente solo vuelve a enlazar lo que ya tienes en local, **sin hacer pull**: ejecuta `sync` para recibir lo nuevo del equipo.
+
+### 4. Comprobar
 
 1. **Abre una terminal nueva**: la integración de shell solo se carga en las terminales que abras a partir de ahora.
 2. Ejecuta `agentbus doctor`. Todo debería aparecer con ✓.
 3. **Cierra y vuelve a abrir los clientes que ya tuvieras abiertos**, también los IDE (Cursor, Antigravity, VS Code con Claude), para que carguen el MCP y los hooks.
 
-### 4. Probarlo
+### 5. Probarlo
 
 Abre dos clientes, por ejemplo `claude` en una terminal y `agy` en otra, y pídele a uno:
 
@@ -207,7 +221,7 @@ Prioridad: la variable `AGENTBUS_LIBRARY`, luego `config.json` y por último la 
 agentbus library                      # estado: qué hay y en qué clientes está expuesto
 agentbus library import claude        # pasa a la biblioteca las skills/agentes que ya tenías en Claude
 agentbus library import agy           # ...o en Antigravity (agent.json → Markdown)
-agentbus library clone git@github.com:flitsas/<repo-biblioteca>.git   # usar la biblioteca del equipo
+agentbus library clone git@github.com:flitsas/flitai.git   # usar la biblioteca del equipo
 agentbus library sync                 # git pull + volver a enlazar
 ```
 
