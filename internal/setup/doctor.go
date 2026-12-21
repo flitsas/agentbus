@@ -111,6 +111,17 @@ func Doctor(version string) int {
 	}
 	info("%s (%s%s)", paths.Library(), origin, map[bool]string{true: ", repo git", false: ""}[library.IsGit()])
 	info("%d skills, %d agentes, %d enlaces en clientes", len(library.Skills()), len(library.Agents()), len(library.Status()))
+	if sel, err := library.LoadSelection(); err == nil && !sel.Everything() {
+		cat := library.LoadCatalog()
+		active := sel.ActiveItems(cat)
+		info("tu selección: %d de %d elementos activos (`agentbus library list`)", len(active), len(cat.Items))
+		for _, g := range sel.Gaps(cat, active).Needs {
+			info("%s necesita %s, que no tienes activo (`agentbus library add %s`)", g.Item.Name, g.Missing.Name, g.Missing.Key())
+		}
+		if stale := sel.Stale(cat); len(stale) > 0 {
+			info("tu selección nombra algo que ya no está en la biblioteca: %s", strings.Join(stale, ", "))
+		}
+	}
 	switch last, problem := LastLibraryUpdate(); {
 	case LibraryUpdateDisabled():
 		info("actualización automática: desactivada (AGENTBUS_NO_LIBRARY_UPDATE)")

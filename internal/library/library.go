@@ -106,9 +106,7 @@ func Ensure() error {
 	return cfgfile.WriteAtomic(filepath.Join(dir, managedMarker), []byte("gestionada por agentbus: se sobrescribe al actualizar\n"), 0o644)
 }
 
-// Skills lista las skills de la biblioteca (directorios con SKILL.md).
-func Skills() []string { return skillsIn(paths.Library()) }
-
+// skillsIn lista las skills de primer nivel de un proyecto (directorios con SKILL.md).
 func skillsIn(root string) []string {
 	var out []string
 	entries, _ := os.ReadDir(filepath.Join(root, "skills"))
@@ -120,9 +118,7 @@ func skillsIn(root string) []string {
 	return out
 }
 
-// Agents lista los agentes de la biblioteca (archivos .md).
-func Agents() []string { return agentsIn(paths.Library()) }
-
+// agentsIn lista los agentes de primer nivel de un proyecto (archivos .md).
 func agentsIn(root string) []string {
 	var out []string
 	entries, _ := os.ReadDir(filepath.Join(root, "agents"))
@@ -301,9 +297,9 @@ func removeOurs(l Link) error {
 	}
 }
 
-// Sync expone la biblioteca en todos los clientes instalados: crea lo que
-// falte, actualiza las copias/generados y quita los que ya no existen en la
-// biblioteca. Nunca sobrescribe archivos que no creó (los reporta como conflicto).
+// Sync expone en todos los clientes instalados lo que la persona tiene elegido
+// de la biblioteca (por defecto, todo): crea lo que falte, actualiza las
+// copias/generados y quita lo que ya no existe o ya no está elegido. Nunca sobrescribe archivos que no creó (los reporta como conflicto).
 func Sync(cls []clients.Client) Report {
 	var r Report
 	if err := Ensure(); err != nil {
@@ -318,6 +314,17 @@ func Sync(cls []clients.Client) Report {
 		k.add(c, target, source, kind, isDir, false, gen)
 	}
 	lib := paths.Library()
+	cat := LoadCatalog()
+	r.Conflicts = append(r.Conflicts, cat.Duplicates...)
+	sel, err := LoadSelection()
+	if err != nil {
+		r.Errors = append(r.Errors, err)
+	}
+	active := map[string][]Item{}
+	for _, it := range sel.ActiveItems(cat) {
+		active[it.Kind] = append(active[it.Kind], it)
+	}
+	rules := rulesContent(active[KindRule])
 
 	for _, c := range cls {
 		if !c.Installed() {
@@ -325,17 +332,17 @@ func Sync(cls []clients.Client) Report {
 		}
 		for _, sd := range c.Skills {
 			dir := paths.Expand(sd)
-			for _, name := range Skills() {
-				add(c, filepath.Join(dir, name), filepath.Join(lib, "skills", name), "link", true, nil)
+			for _, it := range active[KindSkill] {
+				add(c, filepath.Join(dir, it.Name), it.Path, "link", true, nil)
 			}
 		}
 		for _, sd := range c.Slash {
 			dir := paths.Expand(sd)
-			for _, name := range Commands() {
-				add(c, filepath.Join(dir, name+".md"), filepath.Join(lib, "commands", name+".md"), "link", false, nil)
+			for _, it := range active[KindCommand] {
+				add(c, filepath.Join(dir, it.Name+".md"), it.Path, "link", false, nil)
 			}
 		}
-		if content := rulesContent(); content != "" {
+		if rules != "" {
 			for _, rt := range c.Rules {
 				target := paths.Expand(rt.Path)
 				if k.want[target] {
@@ -343,7 +350,7 @@ func Sync(cls []clients.Client) Report {
 				}
 				k.want[target] = true
 				_, existed := k.manifest[target]
-				changed, err := setRulesBlock(target, content)
+				changed, err := setRulesBlock(target, rules)
 				if err != nil {
 					r.Errors = append(r.Errors, fmt.Errorf("%s: %s: %w", c.ID, target, err))
 					continue
@@ -357,8 +364,8 @@ func Sync(cls []clients.Client) Report {
 		}
 		for _, at := range c.Agents {
 			dir := paths.Expand(at.Dir)
-			for _, name := range Agents() {
-				src := filepath.Join(lib, "agents", name+".md")
+			for _, it := range active[KindAgent] {
+				name, src := it.Name, it.Path
 				switch at.Format {
 				case "markdown":
 					add(c, filepath.Join(dir, name+".md"), src, "link", false, nil)
@@ -370,7 +377,8 @@ func Sync(cls []clients.Client) Report {
 		}
 	}
 
-	// Quitar lo que ya no está en la biblioteca (o cuyo cliente se desinstaló).
+	// Quitar lo que ya no está en la biblioteca o en la selección (o cuyo
+	// cliente se desinstaló).
 	if err := saveManifest(k.prune(old)); err != nil {
 		r.Errors = append(r.Errors, err)
 	}
@@ -440,6 +448,8 @@ func Import(c clients.Client, all []clients.Client) ([]string, Report, error) {
 	for _, l := range loadManifest() {
 		manifest[l.Target] = l
 	}
+	cat := LoadCatalog()
+	var added []string // rutas nuevas en la biblioteca
 
 	moveAside := func(p string) error {
 		rel := strings.TrimPrefix(filepath.Clean(p), filepath.VolumeName(p))
@@ -469,7 +479,7 @@ func Import(c clients.Client, all []clients.Client) ([]string, Report, error) {
 				continue
 			}
 			dst := filepath.Join(lib, "skills", e.Name())
-			if paths.Exists(dst) {
+			if paths.Exists(dst) || len(cat.Find(KindSkill+":"+e.Name())) > 0 {
 				imported = append(imported, fmt.Sprintf("skill %s: ya existe en la biblioteca, se deja como está en %s", e.Name(), c.ID))
 				continue
 			}
@@ -479,6 +489,7 @@ func Import(c clients.Client, all []clients.Client) ([]string, Report, error) {
 			if err := moveAside(p); err != nil {
 				return imported, Report{}, err
 			}
+			added = append(added, dst)
 			imported = append(imported, "skill "+e.Name())
 		}
 	}
@@ -512,7 +523,7 @@ func Import(c clients.Client, all []clients.Client) ([]string, Report, error) {
 				continue
 			}
 			dst := filepath.Join(lib, "agents", name+".md")
-			if paths.Exists(dst) {
+			if paths.Exists(dst) || len(cat.Find(KindAgent+":"+name)) > 0 {
 				imported = append(imported, fmt.Sprintf("agente %s: ya existe en la biblioteca, se deja como está en %s", name, c.ID))
 				continue
 			}
@@ -522,10 +533,31 @@ func Import(c clients.Client, all []clients.Client) ([]string, Report, error) {
 			if err := moveAside(p); err != nil {
 				return imported, Report{}, err
 			}
+			added = append(added, dst)
 			imported = append(imported, "agente "+name)
 		}
 	}
+	// Lo importado ya se usaba: con una selección personal, se añade a ella
+	// para que el cliente no lo pierda.
+	if err := selectPaths(added); err != nil {
+		return imported, Report{}, err
+	}
 	return imported, Sync(all), nil
+}
+
+func selectPaths(added []string) error {
+	sel, err := LoadSelection()
+	if err != nil || sel.Everything() || len(added) == 0 {
+		return nil
+	}
+	for _, it := range LoadCatalog().Items {
+		for _, p := range added {
+			if samePath(p, it.Path) {
+				sel.AddItem(it)
+			}
+		}
+	}
+	return sel.Save()
 }
 
 // IsGit indica si la biblioteca es un repositorio git.

@@ -4,6 +4,7 @@ package paths
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,8 +67,17 @@ func readConfig() map[string]any {
 func ConfigGet(key string) any { return readConfig()[key] }
 
 // ConfigSet guarda una clave de primer nivel en config.json (nil la borra).
+// Si el archivo no es JSON válido (editado a mano), no lo sobrescribe.
 func ConfigSet(key string, value any) error {
-	m := readConfig()
+	m := map[string]any{}
+	if data, err := os.ReadFile(ConfigPath()); err == nil && len(strings.TrimSpace(string(data))) > 0 {
+		if err := json.Unmarshal(data, &m); err != nil {
+			return fmt.Errorf("%s no es JSON válido (%w): corrígelo y vuelve a intentarlo", ConfigPath(), err)
+		}
+		if m == nil { // el archivo contiene "null"
+			m = map[string]any{}
+		}
+	}
 	if value == nil {
 		delete(m, key)
 	} else {
@@ -80,7 +90,26 @@ func ConfigSet(key string, value any) error {
 	if err := os.MkdirAll(Home(), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(ConfigPath(), append(data, '\n'), 0o600)
+	return writeAtomic(ConfigPath(), append(data, '\n'))
+}
+
+// writeAtomic evita que otro agentbus lea config.json a medio escribir: lo
+// vería vacío, sin biblioteca ni selección. (cfgfile depende de este paquete.)
+func writeAtomic(path string, data []byte) error {
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		path = r // p. ej. enlazado desde unos dotfiles
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(data)
+	cerr := tmp.Close()
+	if werr == nil && cerr == nil && os.Rename(tmp.Name(), path) == nil {
+		return nil
+	}
+	_ = os.Remove(tmp.Name())
+	return os.WriteFile(path, data, 0o600) // p. ej. Windows con el archivo abierto
 }
 
 // HasOwnLibrarySetting indica si un sistema tiene una entrada propia (no "default").

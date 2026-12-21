@@ -17,6 +17,7 @@ import (
 //	description: Revisa cambios buscando bugs
 //	tools: Read, Grep, Bash            (nombres de Claude; se traducen si hace falta)
 //	antigravity-tools: view_file, ...  (opcional: lista exacta para Antigravity)
+//	category / needs / next            (opcionales: ver Item)
 //	---
 //	Instrucciones del agente...
 type Agent struct {
@@ -24,6 +25,13 @@ type Agent struct {
 	Keys []string // orden original
 	Body string
 }
+
+// blockLists son las claves que también admiten una lista YAML en varias líneas:
+//
+//	category:
+//	  - diseno
+//	  - desarrollo
+var blockLists = map[string]bool{"category": true, "needs": true, "next": true}
 
 func ParseAgent(text string) Agent {
 	a := Agent{Meta: map[string]string{}}
@@ -38,7 +46,15 @@ func ParseAgent(text string) Agent {
 		a.Body = strings.TrimSpace(text)
 		return a
 	}
+	last := ""
 	for _, line := range strings.Split(rest[:end], "\n") {
+		if item, ok := strings.CutPrefix(strings.TrimSpace(line), "- "); ok && blockLists[last] {
+			if a.Meta[last] != "" {
+				a.Meta[last] += ", "
+			}
+			a.Meta[last] += strings.Trim(strings.TrimSpace(item), `"'`)
+			continue
+		}
 		k, v, ok := strings.Cut(line, ":")
 		if !ok || strings.HasPrefix(line, " ") {
 			continue
@@ -47,6 +63,7 @@ func ParseAgent(text string) Agent {
 		v = strings.Trim(strings.TrimSpace(v), `"'`)
 		a.Meta[k] = v
 		a.Keys = append(a.Keys, k)
+		last = k
 	}
 	body := rest[end+4:]
 	if i := strings.IndexByte(body, '\n'); i >= 0 {
