@@ -36,6 +36,11 @@ func KindLabel(kind string) string {
 	return kind
 }
 
+// KindPlural es el nombre de un grupo de elementos.
+func KindPlural(kind string) string {
+	return map[string]string{KindAgent: "Agentes", KindSkill: "Skills", KindCommand: "Comandos", KindRule: "Reglas"}[kind]
+}
+
 // Item es un agente, skill, comando o regla de la biblioteca. Su identidad es
 // el `name` del frontmatter (o el nombre del archivo si no lo tiene), nunca la
 // ruta: en los clientes se publica siempre plano, con ese nombre, aunque en la
@@ -85,6 +90,8 @@ func fold(s string) string { return folder.Replace(strings.ToLower(strings.TrimS
 type Catalog struct {
 	Items      []Item
 	Duplicates []string // elementos que no se publican porque otro ya usa su nombre
+	Presets    []Preset // preselecciones del equipo
+	PresetsErr error    // presets.json no se pudo leer
 }
 
 // LoadCatalog lee la biblioteca.
@@ -105,6 +112,7 @@ func names(items []Item) []string {
 
 func loadCatalog(root string) Catalog {
 	var c Catalog
+	c.Presets, c.PresetsErr = loadPresets(root)
 	for _, kind := range Kinds {
 		var found []Item
 		if kind == KindSkill {

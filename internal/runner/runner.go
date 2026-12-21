@@ -148,7 +148,7 @@ func Run(opts Options) (int, error) {
 	agent.ClientPID = cmd.Process.Pid
 	_ = b.Save(agent)
 
-	restoreOut := enableVT()
+	restoreOut := EnableVT()
 	oldState, err := term.MakeRaw(int(os.Stdin.Fd()))
 	if err != nil {
 		_ = cmd.Process.Kill()

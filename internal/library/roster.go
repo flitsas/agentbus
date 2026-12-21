@@ -12,15 +12,19 @@ import (
 // Selection es lo que cada persona elige usar de la biblioteca. Se guarda en
 // "roster" de ~/.agentbus/config.json, nunca en el repo del equipo:
 //
-//	{"roster": {"categories": ["desarrollo"], "include": ["agent:anna"], "exclude": ["agent:albert"]}}
+//	{"roster": {"presets": ["desarrollo"], "include": ["agent:jason"], "exclude": ["agent:albert"]}}
 //
-// Está activo lo que pertenece a alguna de las categorías (o todo, con
-// "all") más include, menos exclude. Sin "roster", todo está activo.
+// Está activo lo que pertenece a alguna de las preselecciones o categorías (o
+// todo, con "all") más include, menos exclude. Sin "roster", todo está activo.
 type Selection struct {
 	All        bool     `json:"all,omitempty"`
+	Presets    []string `json:"presets,omitempty"`
 	Categories []string `json:"categories,omitempty"`
 	Include    []string `json:"include,omitempty"`
 	Exclude    []string `json:"exclude,omitempty"`
+
+	presets    []Preset // Presets, tal como los define la biblioteca
+	unresolved bool     // alguno no se encontró: cuenta como "todo"
 }
 
 const rosterKey = "roster"
@@ -36,7 +40,7 @@ func LoadSelection() (Selection, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return Selection{All: true}, fmt.Errorf("%s: %q no es válido y se ignora, así que se enlaza todo: %w", paths.ConfigPath(), rosterKey, err)
 	}
-	return s, nil
+	return s, s.linkPresets(paths.Library())
 }
 
 // Save guarda la selección. "Todo, sin excepciones" es el valor por defecto y
@@ -69,7 +73,7 @@ func (s Selection) Active(it Item) bool {
 		return true
 	case hasKey(s.Exclude, it):
 		return false
-	case s.All || hasKey(s.Include, it):
+	case s.All || s.unresolved || hasKey(s.Include, it) || s.InPreset(it):
 		return true
 	}
 	return slices.ContainsFunc(s.Categories, it.HasCategory)
@@ -126,16 +130,25 @@ func (s *Selection) RemoveCategory(c Catalog, name string) {
 	}
 }
 
-// Target es lo que la persona nombra al elegir: una categoría o un elemento.
+// Target es lo que la persona nombra al elegir: una preselección, una categoría
+// o un elemento.
 type Target struct {
+	Preset   string
 	Category string
 	Item     Item
 }
 
 // Resolve interpreta lo que escribe la persona: el nombre de una categoría o
-// de un elemento, o "category:x", "agent:x", "skill:x"... si hay dudas.
+// de un elemento, o "category:x", "agent:x", "skill:x"... si hay dudas. Las
+// preselecciones siempre van como "preset:x": suelen llamarse como una categoría.
 func (c Catalog) Resolve(text string) (Target, error) {
 	text = strings.TrimSpace(text)
+	if k, n, ok := strings.Cut(text, ":"); ok && fold(k) == "preset" {
+		if p, ok := c.Preset(n); ok {
+			return Target{Preset: p.Name}, nil
+		}
+		return Target{}, fmt.Errorf("no existe la preselección %q (hay: %s)", strings.TrimSpace(n), c.presetNames())
+	}
 	if k, n, ok := strings.Cut(text, ":"); ok && (fold(k) == "category" || fold(k) == "categoria") {
 		if cat, ok := c.category(n); ok {
 			return Target{Category: cat}, nil
@@ -165,7 +178,9 @@ func (c Catalog) Resolve(text string) (Target, error) {
 
 // Add y Remove aplican lo que nombró la persona.
 func (s *Selection) Add(c Catalog, t Target) {
-	if t.Category != "" {
+	if p, ok := c.Preset(t.Preset); ok && t.Preset != "" {
+		s.AddPreset(c, p)
+	} else if t.Category != "" {
 		s.AddCategory(c, t.Category)
 	} else {
 		s.AddItem(t.Item)
@@ -173,7 +188,9 @@ func (s *Selection) Add(c Catalog, t Target) {
 }
 
 func (s *Selection) Remove(c Catalog, t Target) {
-	if t.Category != "" {
+	if t.Preset != "" {
+		s.RemovePreset(t.Preset)
+	} else if t.Category != "" {
 		s.RemoveCategory(c, t.Category)
 	} else {
 		s.RemoveItem(t.Item)
@@ -183,6 +200,11 @@ func (s *Selection) Remove(c Catalog, t Target) {
 // Stale devuelve lo elegido que ya no existe en la biblioteca.
 func (s Selection) Stale(c Catalog) []string {
 	var out []string
+	for _, x := range s.Presets {
+		if _, ok := c.Preset(x); !ok {
+			out = append(out, "preset:"+x)
+		}
+	}
 	for _, x := range s.Categories {
 		if _, ok := c.category(x); !ok {
 			out = append(out, "category:"+x)
@@ -270,7 +292,11 @@ func RosterText(c Catalog, s Selection, keep func(Item) bool) string {
 	if s.Everything() {
 		fmt.Fprintf(&sb, "Todo activo: %d elementos (sin selección personal).\n", active)
 	} else {
-		fmt.Fprintf(&sb, "Activos %d de %d elementos.\n", active, len(c.Items))
+		fmt.Fprintf(&sb, "Activos %d de %d elementos", active, len(c.Items))
+		if l := s.PresetLabels(); l != "" {
+			fmt.Fprintf(&sb, " (preselección: %s)", l)
+		}
+		sb.WriteString(".\n")
 	}
 	for _, kind := range Kinds {
 		var rows []Item
@@ -284,7 +310,7 @@ func RosterText(c Catalog, s Selection, keep func(Item) bool) string {
 		if len(rows) == 0 {
 			continue
 		}
-		fmt.Fprintf(&sb, "\n%s:\n", map[string]string{KindAgent: "Agentes", KindSkill: "Skills", KindCommand: "Comandos", KindRule: "Reglas"}[kind])
+		fmt.Fprintf(&sb, "\n%s:\n", KindPlural(kind))
 		for _, it := range rows {
 			mark := "[ ]"
 			if s.Active(it) {

@@ -252,11 +252,32 @@ Cómo se comporta:
 
 ### Elegir qué usas
 
-Por defecto se enlaza **toda** la biblioteca. Cada persona puede quedarse con una parte: por categoría, por nombre o combinando ambas.
+Por defecto se enlaza **toda** la biblioteca. Cada persona puede quedarse con una parte. Lo más cómodo es el menú:
 
 ```bash
-agentbus library select                             # menú: marcar y desmarcar viendo las dependencias
-agentbus library select desarrollo adiris anna      # solo lo de desarrollo, y además adiris y anna
+agentbus library select
+```
+
+1. **Elige para qué la usas:** todo, una preselección del equipo (Desarrollo, Diseño…) o empezar de cero. Si ya tenías una selección propia, aparece la primera.
+2. **Ajusta la lista**, que ya sale marcada, y guarda con Enter. Debajo se ve para qué sirve cada elemento, de quién depende y quién depende de él.
+
+| Tecla | Qué hace |
+|---|---|
+| ↑ ↓ | moverse (también Re Pág, Av Pág, Inicio y Fin) |
+| Espacio | marcar o desmarcar |
+| Enter | elegir en el primer paso; guardar en el segundo |
+| `f` | activar el elemento y el resto de su flujo |
+| `a` | marcar todo, o nada si ya lo estaba |
+| Esc | volver al primer paso sin perder lo marcado; desde ahí, salir |
+| `q` | salir sin guardar |
+
+También se puede hacer sin menú, por preselección, categoría o nombre, o combinándolos:
+
+```bash
+agentbus library select --preset diseno             # una preselección del equipo
+agentbus library select --preset desarrollo --except tarhos
+agentbus library add --preset diseno                # añadirla a lo que ya tienes (remove --preset la quita)
+agentbus library select desarrollo adiris anna      # solo la categoría desarrollo, y además adiris y anna
 agentbus library select desarrollo --except albert  # una categoría menos algo
 agentbus library select --except devops             # todo menos una categoría
 agentbus library select --all                       # volver a todo
@@ -269,15 +290,32 @@ agentbus library list [diseno] [--active]           # la biblioteca con lo activ
 
 - **Es personal.** Se guarda en `roster`, dentro de `~/.agentbus/config.json`; no cambia el repo de la biblioteca ni lo que usan los demás:
   ```json
-  { "roster": { "categories": ["desarrollo"], "include": ["agent:anna"], "exclude": ["agent:albert"] } }
+  { "roster": { "presets": ["desarrollo"], "include": ["agent:jason"], "exclude": ["agent:albert"] } }
   ```
 - **Se aplica al momento** en todos los clientes: enlaza lo elegido y quita lo demás (nunca de la biblioteca). Las sesiones ya abiertas pueden no verlo hasta que las reinicies.
-- **Las categorías siguen vivas:** si el equipo añade algo a una categoría que elegiste, te llega. Quitar una categoría desactiva lo suyo, salvo las reglas que comparte con otras categorías que sigues usando.
-- **Avisa, no obliga.** Al elegir, muestra lo que falta: lo imprescindible (`adiris` sin la skill `diseno-interfaces`) y los cortes del flujo (`adiris` sin `jiwoon`). Siempre guarda lo que pediste.
+- **Las preselecciones y las categorías siguen vivas:** si el equipo añade algo a una que elegiste, te llega. Quitar una categoría desactiva lo suyo, salvo las reglas que comparte con otras categorías que sigues usando.
+- **Avisa, no obliga.** Al elegir, muestra lo que falta: lo imprescindible (`adiris` sin la skill `diseno-interfaces`) y los cortes del flujo (`adiris` sin `jiwoon`). Siempre guarda lo que pediste. Lo que una preselección deja fuera del flujo es a propósito y no se avisa.
 - **`flow` avanza un paso** en cada sentido (a quién entrega y quién le entrega) más lo imprescindible de todos ellos. No activa el equipo entero por la cadena; repítelo para seguir.
 - **Si un nombre coincide** con una categoría o con otro tipo, concreta: `agent:x`, `skill:x`, `command:x`, `rule:x` o `category:x`.
 - **Los agentes de IA lo ven** con la herramienta `bus_roster` o con `agentbus library list`, para repartir trabajo solo entre los activos.
 - **Codex** no recibe agentes de la biblioteca: para él solo cuentan skills, comandos y reglas. Los scripts, los servidores MCP y las carpetas `.flitai` de los proyectos quedan fuera de la selección, y la skill `agentbus` siempre está activa.
+
+**Preselecciones.** Reúnen todo lo que hace falta para un tipo de trabajo. Las define el equipo en `presets.json`, en la raíz de la biblioteca, y salen en el menú en ese orden:
+
+```json
+[
+  {
+    "name": "diseno",
+    "title": "Diseño",
+    "description": "Marca, piezas gráficas y maquetas de interfaz, sin programar",
+    "categories": ["diseno"],
+    "include": ["agent:anna"],
+    "exclude": ["agent:caleb"]
+  }
+]
+```
+
+Una preselección suele abarcar varias categorías, aunque se llame como una de ellas: `select desarrollo` es solo la categoría y `select --preset desarrollo`, la preselección. Si `presets.json` no se puede leer o ya no contiene la que elegiste, se enlaza todo y se avisa, para que nadie se quede sin sus agentes.
 
 Las categorías y las relaciones se escriben en el frontmatter de cada agente, skill, comando o regla. Las tres claves son opcionales y admiten uno o varios valores:
 

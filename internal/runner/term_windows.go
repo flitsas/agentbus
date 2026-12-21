@@ -11,9 +11,9 @@ import (
 	"golang.org/x/term"
 )
 
-// enableVT activa el procesamiento de secuencias VT en la consola de Windows
+// EnableVT activa el procesamiento de secuencias VT en la consola de Windows
 // para que la salida del cliente (colores, cursor, TUI) se vea bien.
-func enableVT() func() {
+func EnableVT() func() {
 	h := windows.Handle(os.Stdout.Fd())
 	var mode uint32
 	if err := windows.GetConsoleMode(h, &mode); err != nil {

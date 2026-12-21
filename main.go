@@ -57,7 +57,9 @@ Biblioteca compartida de skills, agentes, comandos, reglas, scripts y MCP:
 Qué usas tú de la biblioteca (por defecto, todo; <x> es una categoría o un nombre):
   agentbus library list [<categoría>] [--active]  qué hay, qué tienes activo y sus relaciones
   agentbus library deps <nombre>                  de quién depende y quién depende de él
-  agentbus library select [<x>...] [--except y]   usar solo esto (sin argumentos: menú; --all: todo)
+  agentbus library select                         menú: flechas para moverse, espacio para marcar
+  agentbus library select --preset <nombre>       usar una preselección del equipo (desarrollo, diseno...)
+  agentbus library select [<x>...] [--except y]   usar solo esto (--all: todo)
   agentbus library add <x>... [--flow]            activar algo más (--flow: con el resto de su flujo)
   agentbus library remove <x>...                  desactivar algo
   agentbus library flow [<nombre>...]             añadir el resto del flujo de lo que elegiste

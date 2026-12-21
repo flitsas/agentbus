@@ -1,24 +1,21 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"agentbus/internal/clients"
 	"agentbus/internal/library"
-
-	"golang.org/x/term"
 )
 
 const rosterUsage = `uso:
   agentbus library list [<categoría>] [--active]
   agentbus library deps <nombre>
   agentbus library select [<categoría o nombre>...] [--except <x>,<y>] [--flow]
+  agentbus library select --preset <preselección> [<categoría o nombre>...] [--except <x>,<y>]
   agentbus library select --all
   agentbus library add <categoría o nombre>... [--flow]
   agentbus library remove <categoría o nombre>...
@@ -30,7 +27,7 @@ func cmdRoster(sub string, args []string, all []clients.Client) {
 	if err := library.Ensure(); err != nil {
 		die("%v", err)
 	}
-	var words, except []string
+	var words, except, presets []string
 	flags := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
@@ -39,6 +36,11 @@ func cmdRoster(sub string, args []string, all []clients.Client) {
 			except = append(except, strings.Split(args[i], ",")...)
 		case strings.HasPrefix(a, "--except="):
 			except = append(except, strings.Split(strings.TrimPrefix(a, "--except="), ",")...)
+		case a == "--preset" && i+1 < len(args):
+			i++
+			presets = append(presets, strings.Split(args[i], ",")...)
+		case strings.HasPrefix(a, "--preset="):
+			presets = append(presets, strings.Split(strings.TrimPrefix(a, "--preset="), ",")...)
 		case (a == "--flow" && (sub == "select" || sub == "add")) || (a == "--all" && sub == "select") || (a == "--active" && sub == "list"):
 			flags[a] = true
 		case strings.HasPrefix(a, "-"):
@@ -50,7 +52,16 @@ func cmdRoster(sub string, args []string, all []clients.Client) {
 	if len(except) > 0 && sub != "select" {
 		die("--except solo vale con `library select`")
 	}
+	if len(presets) > 0 && sub != "select" && sub != "add" && sub != "remove" && sub != "rm" {
+		die("--preset solo vale con `library select`, `add` y `remove`")
+	}
+	for _, p := range presets {
+		words = append(words, "preset:"+p)
+	}
 	cat := library.LoadCatalog()
+	if cat.PresetsErr != nil {
+		fmt.Fprintln(os.Stderr, "  ! "+cat.PresetsErr.Error())
+	}
 	before, err := library.LoadSelection()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "  ! "+err.Error())
@@ -67,10 +78,11 @@ func cmdRoster(sub string, args []string, all []clients.Client) {
 			return (len(targets) == 0 || it.HasCategory(targets[0].Category)) && (!flags["--active"] || sel.Active(it))
 		}))
 		fmt.Printf("\nCategorías: %s\n", strings.Join(cat.Categories(), ", "))
+		printPresets(os.Stdout, cat, sel)
 		printStale(os.Stdout, cat, sel)
 		return
 	case "deps":
-		if len(targets) != 1 || targets[0].Category != "" {
+		if len(targets) != 1 || targets[0].Item.Name == "" {
 			die("uso: agentbus library deps <nombre>")
 		}
 		printDeps(os.Stdout, cat, sel, targets[0].Item)
@@ -83,11 +95,8 @@ func cmdRoster(sub string, args []string, all []clients.Client) {
 			}
 			sel = library.Selection{All: true}
 		case len(words) == 0 && len(except) == 0:
-			if !term.IsTerminal(int(os.Stdin.Fd())) {
-				die("indica qué quieres usar\n%s", rosterUsage)
-			}
 			var ok bool
-			if sel, ok = selectMenu(os.Stdin, os.Stdout, cat, before); !ok {
+			if sel, ok = selectMenu(cat, before); !ok {
 				fmt.Println("Sin cambios.")
 				return
 			}
@@ -120,8 +129,8 @@ func cmdRoster(sub string, args []string, all []clients.Client) {
 		}
 	case "flow":
 		for _, t := range targets {
-			if t.Category != "" {
-				die("`library flow` completa el flujo de elementos, no de categorías: %s", t.Category)
+			if t.Item.Name == "" {
+				die("`library flow` completa el flujo de elementos, no de categorías ni preselecciones: %s", t.Category+t.Preset)
 			}
 			sel.Add(cat, t)
 		}
@@ -137,23 +146,30 @@ func cmdRoster(sub string, args []string, all []clients.Client) {
 	printChanges(os.Stdout, cat, before, sel)
 	if sub != "remove" && sub != "rm" {
 		for _, t := range targets {
-			if t.Category == "" {
+			if t.Item.Name != "" {
 				fmt.Println()
 				printDeps(os.Stdout, cat, sel, t.Item)
 			}
 		}
 	}
 	printGaps(os.Stdout, cat, sel)
+	if sub == "select" {
+		for _, t := range targets {
+			if p, ok := cat.Preset(t.Category); ok && t.Category != "" {
+				fmt.Printf("\nElegiste solo la categoría %s. Para tener todo lo que hace falta: agentbus library select --preset %s\n", t.Category, p.Name)
+			}
+		}
+	}
 	fmt.Printf("\n%d enlaces nuevos, %d eliminados. Lo verás en las sesiones que abras a partir de ahora.\n", len(r.Created), len(r.Removed))
 	printLibraryIssues(r)
 }
 
 // flowSeeds: de qué elementos se completa el flujo. Sin nombres (o con una
-// categoría), de todo lo activo.
+// categoría o preselección), de todo lo activo.
 func flowSeeds(cat library.Catalog, sel library.Selection, targets []library.Target) []library.Item {
 	var out []library.Item
 	for _, t := range targets {
-		if t.Category != "" {
+		if t.Item.Name == "" {
 			return sel.ActiveItems(cat)
 		}
 		out = append(out, t.Item)
@@ -227,15 +243,7 @@ func printDeps(w io.Writer, cat library.Catalog, sel library.Selection, it libra
 		if len(items) == 0 {
 			return
 		}
-		var parts []string
-		for _, x := range items {
-			s := x.Name
-			if !sel.Active(x) {
-				s += " (sin activar)"
-			}
-			parts = append(parts, s)
-		}
-		fmt.Fprintf(w, "  %-15s %s\n", label, strings.Join(parts, ", "))
+		fmt.Fprintf(w, "  %-15s %s\n", label, namesWithState(sel, items))
 	}
 	row("necesita:", d.Needs)
 	row("lo necesitan:", d.NeededBy)
@@ -249,10 +257,31 @@ func printDeps(w io.Writer, cat library.Catalog, sel library.Selection, it libra
 	}
 }
 
+// printPresets lista las preselecciones del equipo.
+func printPresets(w io.Writer, cat library.Catalog, sel library.Selection) {
+	if len(cat.Presets) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nPreselecciones (agentbus library select --preset <nombre>):")
+	for _, p := range cat.Presets {
+		mark := "[ ]"
+		if sel.HasPreset(p) {
+			mark = "[x]"
+		}
+		fmt.Fprintf(w, "  %s %s: %s (%d elementos)\n", mark, p.Name, p.Description, len(p.ActiveItems(cat)))
+		if stale := p.Stale(cat); len(stale) > 0 {
+			fmt.Fprintf(w, "      ! nombra algo que no está en la biblioteca: %s\n", strings.Join(stale, ", "))
+		}
+	}
+}
+
 // printGaps avisa de lo que falta para completar el flujo. Nunca impide guardar.
+// Lo que una preselección deja fuera del flujo es a propósito y no se avisa.
 func printGaps(w io.Writer, cat library.Catalog, sel library.Selection) {
 	active := sel.ActiveItems(cat)
 	g := sel.Gaps(cat, active)
+	byPreset := func(x library.Gap) bool { return sel.InPreset(x.Item) }
+	g.Next, g.From = slices.DeleteFunc(g.Next, byPreset), slices.DeleteFunc(g.From, byPreset)
 	if len(g.Needs) > 0 {
 		fmt.Fprintln(w, "\n! Falta algo imprescindible:")
 		for _, x := range g.Needs {
@@ -301,116 +330,4 @@ func printChanges(w io.Writer, cat library.Catalog, before, after library.Select
 		fmt.Fprintln(w, "La selección no cambia nada de lo que ya tenías activo.")
 	}
 	fmt.Fprintf(w, "Activos: %d de %d elementos.\n", len(after.ActiveItems(cat)), len(cat.Items))
-}
-
-// selectMenu deja marcar y desmarcar uno a uno, viendo al momento de quién
-// depende cada elemento. Devuelve false si la persona sale sin guardar.
-func selectMenu(in io.Reader, out io.Writer, cat library.Catalog, sel library.Selection) (library.Selection, bool) {
-	var items []library.Item
-	for _, it := range cat.Items {
-		if !it.Managed() {
-			items = append(items, it)
-		}
-	}
-	show := func() {
-		kind := ""
-		for i, it := range items {
-			if it.Kind != kind {
-				kind = it.Kind
-				fmt.Fprintf(out, "\n%s\n", strings.ToUpper(library.KindLabel(kind)))
-			}
-			mark := "[ ]"
-			if sel.Active(it) {
-				mark = "[x]"
-			}
-			fmt.Fprintf(out, "  %2d) %s %s (%s)\n", i+1, mark, it.Name, strings.Join(it.Categories, ", "))
-		}
-	}
-	help := func() {
-		fmt.Fprintf(out, `
-  número o nombre   marcar o desmarcar
-  categoría         marcarla entera (%s)
-  f                 añadir el resto del flujo de lo último que marcaste
-  todo | nada       marcar o desmarcar todo
-  l                 ver la lista        g  guardar        q  salir sin guardar
-`, strings.Join(cat.Categories(), ", "))
-	}
-	show()
-	help()
-	var last []library.Item
-	sc := bufio.NewScanner(in)
-	for {
-		fmt.Fprint(out, "\n> ")
-		if !sc.Scan() {
-			return sel, false
-		}
-		word := strings.TrimSpace(sc.Text())
-		switch strings.ToLower(word) {
-		case "":
-			continue
-		case "g":
-			return sel, true
-		case "q":
-			return sel, false
-		case "l":
-			show()
-			continue
-		case "?", "h":
-			help()
-			continue
-		case "todo":
-			sel, last = library.Selection{All: true}, nil
-			show()
-			continue
-		case "nada":
-			sel, last = library.Selection{}, nil
-			show()
-			continue
-		case "f":
-			seeds := last
-			if len(seeds) == 0 {
-				seeds = sel.ActiveItems(cat)
-			}
-			added := sel.CompleteFlow(cat, seeds)
-			if len(added) == 0 {
-				fmt.Fprintln(out, "Ese flujo ya está completo.")
-				continue
-			}
-			fmt.Fprintf(out, "Añadido: %s\n", library.Names(added))
-			last = added // repetir «f» sigue avanzando
-			continue
-		}
-		var t library.Target
-		if n, err := strconv.Atoi(word); err == nil {
-			if n < 1 || n > len(items) {
-				fmt.Fprintf(out, "No hay ningún elemento %d.\n", n)
-				continue
-			}
-			t.Item = items[n-1]
-		} else if t, err = cat.Resolve(word); err != nil {
-			fmt.Fprintln(out, err)
-			continue
-		}
-		if t.Category != "" {
-			sel.AddCategory(cat, t.Category)
-			last = slices.DeleteFunc(slices.Clone(items), func(it library.Item) bool { return !it.HasCategory(t.Category) })
-			fmt.Fprintf(out, "Marcado todo lo de %s: %s\n", t.Category, library.Names(last))
-			continue
-		}
-		if t.Item.Managed() {
-			fmt.Fprintln(out, "La skill agentbus siempre está activa.")
-			continue
-		}
-		if sel.Active(t.Item) {
-			sel.RemoveItem(t.Item)
-			last = nil
-		} else {
-			sel.AddItem(t.Item)
-			last = []library.Item{t.Item}
-		}
-		printDeps(out, cat, sel, t.Item)
-		if len(last) > 0 && !sel.Gaps(cat, last).Empty() {
-			fmt.Fprintln(out, "  Escribe «f» para añadir el resto de este flujo.")
-		}
-	}
 }
