@@ -35,6 +35,15 @@ func (k *linker) add(c clients.Client, target, source, kind string, isDir, relat
 		return
 	}
 	k.want[target] = true
+	// El mismo elemento cambió de sitio en la fuente (p. ej. a una subcarpeta):
+	// se quita lo que pusimos desde la ruta anterior y se vuelve a crear.
+	if prev, ok := k.manifest[target]; ok && !samePath(prev.Source, source) && isOurs(target, prev.Source, k.manifest) {
+		if err := removeOurs(prev); err != nil && !errors.Is(err, os.ErrNotExist) {
+			k.r.Errors = append(k.r.Errors, err)
+			k.next = append(k.next, prev)
+			return
+		}
+	}
 	if prev, ok := k.manifest[target]; ok && isOurs(target, source, k.manifest) {
 		if prev.Kind == "copy" || prev.Kind == "generated" {
 			// Refrescar contenido por si cambió en la fuente.

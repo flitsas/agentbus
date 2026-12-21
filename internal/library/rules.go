@@ -21,12 +21,6 @@ const rulesEnd = "<!-- <<< agentbus -->"
 
 var rulesBlockRe = regexp.MustCompile(`(?s)\n*<!-- >>> agentbus[^\n]*-->\n.*?` + regexp.QuoteMeta(rulesEnd) + `\n?`)
 
-// Rules lista las reglas de la biblioteca.
-func Rules() []string { return mdNames(filepath.Join(paths.Library(), "rules")) }
-
-// Commands lista los comandos /slash de la biblioteca.
-func Commands() []string { return mdNames(filepath.Join(paths.Library(), "commands")) }
-
 func mdNames(dir string) []string {
 	var out []string
 	entries, _ := os.ReadDir(dir)
@@ -40,10 +34,10 @@ func mdNames(dir string) []string {
 }
 
 // rulesContent concatena las reglas (sin su frontmatter).
-func rulesContent() string {
+func rulesContent(rules []Item) string {
 	var parts []string
-	for _, name := range Rules() {
-		data, err := os.ReadFile(filepath.Join(paths.Library(), "rules", name+".md"))
+	for _, it := range rules {
+		data, err := os.ReadFile(it.Path)
 		if err != nil {
 			continue
 		}

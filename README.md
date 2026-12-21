@@ -238,6 +238,8 @@ agentbus library import agy           # ...o en Antigravity (agent.json → Mark
 agentbus library clone                # usar la biblioteca del equipo (el instalador ya lo hace si la tuya está vacía)
 agentbus library clone otra-org/otro-repo   # ...o cualquier otro repo (org/repo de GitHub o URL git)
 agentbus library sync                 # traer ya los cambios del repo y volver a enlazar
+agentbus library list                 # qué hay, qué tienes activo y sus relaciones
+agentbus library select               # elegir qué usas tú (ver "Elegir qué usas")
 ```
 
 Cómo se comporta:
@@ -247,6 +249,57 @@ Cómo se comporta:
 - **`import` guarda los originales** en `~/.agentbus/backup/`.
 - **En Windows** usa enlaces simbólicos si está activo el Modo de desarrollador; si no, *junctions* para las skills y copias para los agentes, que se actualizan solas.
 - Cada vez que abres un cliente, la biblioteca se vuelve a sincronizar, así que lo que añadas aparece sin ejecutar nada.
+
+### Elegir qué usas
+
+Por defecto se enlaza **toda** la biblioteca. Cada persona puede quedarse con una parte: por categoría, por nombre o combinando ambas.
+
+```bash
+agentbus library select                             # menú: marcar y desmarcar viendo las dependencias
+agentbus library select desarrollo adiris anna      # solo lo de desarrollo, y además adiris y anna
+agentbus library select desarrollo --except albert  # una categoría menos algo
+agentbus library select --except devops             # todo menos una categoría
+agentbus library select --all                       # volver a todo
+agentbus library add adiris [--flow]                # activar algo más (--flow: con el resto de su flujo)
+agentbus library remove tarhos                      # desactivar algo
+agentbus library flow [adiris]                      # añadir el resto del flujo de adiris (o de todo lo activo)
+agentbus library deps jiwoon                        # de quién depende y quién depende de él
+agentbus library list [diseno] [--active]           # la biblioteca con lo activo marcado
+```
+
+- **Es personal.** Se guarda en `roster`, dentro de `~/.agentbus/config.json`; no cambia el repo de la biblioteca ni lo que usan los demás:
+  ```json
+  { "roster": { "categories": ["desarrollo"], "include": ["agent:anna"], "exclude": ["agent:albert"] } }
+  ```
+- **Se aplica al momento** en todos los clientes: enlaza lo elegido y quita lo demás (nunca de la biblioteca). Las sesiones ya abiertas pueden no verlo hasta que las reinicies.
+- **Las categorías siguen vivas:** si el equipo añade algo a una categoría que elegiste, te llega. Quitar una categoría desactiva lo suyo, salvo las reglas que comparte con otras categorías que sigues usando.
+- **Avisa, no obliga.** Al elegir, muestra lo que falta: lo imprescindible (`adiris` sin la skill `diseno-interfaces`) y los cortes del flujo (`adiris` sin `jiwoon`). Siempre guarda lo que pediste.
+- **`flow` avanza un paso** en cada sentido (a quién entrega y quién le entrega) más lo imprescindible de todos ellos. No activa el equipo entero por la cadena; repítelo para seguir.
+- **Si un nombre coincide** con una categoría o con otro tipo, concreta: `agent:x`, `skill:x`, `command:x`, `rule:x` o `category:x`.
+- **Los agentes de IA lo ven** con la herramienta `bus_roster` o con `agentbus library list`, para repartir trabajo solo entre los activos.
+- **Codex** no recibe agentes de la biblioteca: para él solo cuentan skills, comandos y reglas. Los scripts, los servidores MCP y las carpetas `.flitai` de los proyectos quedan fuera de la selección, y la skill `agentbus` siempre está activa.
+
+Las categorías y las relaciones se escriben en el frontmatter de cada agente, skill, comando o regla. Las tres claves son opcionales y admiten uno o varios valores:
+
+```markdown
+---
+name: adiris
+description: Define la experiencia y dirección visual...
+category: [diseno, desarrollo]
+needs: [diseno-interfaces]
+next: [jiwoon]
+---
+```
+
+| Clave | Significado |
+|---|---|
+| `category` | Grupos a los que pertenece. No distingue mayúsculas ni tildes |
+| `needs` | Lo imprescindible para que haga su propio trabajo |
+| `next` | A quién entrega: el siguiente del flujo |
+
+Cada relación se escribe una sola vez y agentbus calcula la inversa: con `next: [jiwoon]` en `adiris`, `deps jiwoon` ya dice que recibe de `adiris`.
+
+La identidad de un elemento es su `name` (sin él, el nombre del archivo), no su ruta. La biblioteca puede agrupar archivos en subcarpetas (`agents/diseno/adiris.md`, `skills/ui/<nombre>/SKILL.md`): se publican planos, porque no todos los clientes recorren subcarpetas. Si dos elementos del mismo tipo comparten nombre, se usa el menos anidado y se avisa.
 
 ## Carpeta .flitai de cada proyecto
 
@@ -407,13 +460,13 @@ Además, el CI ejecuta los tests en los tres sistemas en cada PR. Para un mirror
 ## Estructura
 
 ```
-main.go                       CLI
+main.go, roster.go            CLI (roster.go: qué usa cada persona de la biblioteca)
 internal/clients/             definiciones declarativas de clientes (+ builtin/*.json embebidos)
 internal/bus/                 buzones en archivos, registro, estado, saltos, identidad
 internal/runner/              envoltorio PTY/ConPTY, detección de inactividad e inyección
 internal/mcpserver/           servidor MCP (stdio)
 internal/setup/               install/uninstall, shell, hooks, doctor, update, vigilante de terminal
-internal/library/             biblioteca: enlaces, traducción de agentes, import, git
+internal/library/             biblioteca: catálogo, selección personal, enlaces, traducción de agentes, import, git
 internal/mcplib/              servidores MCP de la biblioteca: registro en clientes, mcp-exec, doctor
 internal/mcpcfg/              leer y escribir entradas MCP en cada formato de cliente
 internal/cfgfile/             edición de JSON y TOML con copia de seguridad

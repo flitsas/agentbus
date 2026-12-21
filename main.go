@@ -54,6 +54,14 @@ Biblioteca compartida de skills, agentes, comandos, reglas, scripts y MCP:
   agentbus library clone [org/repo | url-git]     usar un repo como biblioteca (por defecto, el del equipo)
   agentbus library path [ruta] [--os <so>]        ver o cambiar dónde está la biblioteca
 
+Qué usas tú de la biblioteca (por defecto, todo; <x> es una categoría o un nombre):
+  agentbus library list [<categoría>] [--active]  qué hay, qué tienes activo y sus relaciones
+  agentbus library deps <nombre>                  de quién depende y quién depende de él
+  agentbus library select [<x>...] [--except y]   usar solo esto (sin argumentos: menú; --all: todo)
+  agentbus library add <x>... [--flow]            activar algo más (--flow: con el resto de su flujo)
+  agentbus library remove <x>...                  desactivar algo
+  agentbus library flow [<nombre>...]             añadir el resto del flujo de lo que elegiste
+
 Carpeta .flitai de un proyecto (sus propios agentes, skills, comandos y reglas):
   agentbus project                                estado del proyecto actual
   agentbus project init [dir]                     crear .flitai en la raíz del repo
@@ -542,8 +550,7 @@ func cmdLibrary(args []string) {
 		if repo := library.TeamRepo(); repo != "" {
 			fmt.Printf("Repo del equipo: %s\n", repo)
 		}
-		fmt.Printf("Skills:  %s\n", strings.Join(library.Skills(), ", "))
-		fmt.Printf("Agentes: %s\n", strings.Join(library.Agents(), ", "))
+		printActive()
 		defs, _, errs := mcplib.Load()
 		var names []string
 		for _, d := range defs {
@@ -609,6 +616,8 @@ func cmdLibrary(args []string) {
 		}
 		fmt.Printf("Originales guardados en %s/backup. %d enlaces nuevos.\n", paths.Home(), len(r.Created))
 		printLibraryIssues(r)
+	case "list", "deps", "select", "add", "remove", "rm", "flow":
+		cmdRoster(sub, args[1:], all)
 	case "path":
 		cmdLibraryPath(args[1:], all)
 	case "clone":
@@ -627,7 +636,7 @@ func cmdLibrary(args []string) {
 		fmt.Printf("Biblioteca del equipo lista: %d skills, %d agentes, %d enlaces nuevos.\n", len(library.Skills()), len(library.Agents()), len(r.Created))
 		printLibraryIssues(r)
 	default:
-		die("subcomando desconocido %q (status, sync, import, clone, path)", sub)
+		die("subcomando desconocido %q (status, list, deps, select, add, remove, flow, sync, import, clone, path)", sub)
 	}
 }
 

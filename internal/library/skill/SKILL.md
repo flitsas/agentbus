@@ -31,5 +31,8 @@ agentbus conecta todos los clientes de IA abiertos en esta máquina, estén en e
 ## Preguntas y avisos cortos
 Usa `bus_send`. La respuesta llega como un nuevo aviso `[agentbus]`.
 
+## Qué agentes de la biblioteca hay
+Cada persona elige qué agentes, skills y reglas usa. `bus_roster` (o `agentbus library list`) muestra los activos, qué necesita cada uno y a quién entrega. Reparte trabajo solo entre los activos; si falta un rol, dilo y ofrece activarlo (`agentbus library add <nombre>`), sin hacerlo por tu cuenta.
+
 ## Límites
 Si una herramienta responde que se alcanzó el límite de saltos, no reenvíes más y pregunta a la persona.

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"agentbus/internal/bus"
+	"agentbus/internal/library"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -181,6 +182,15 @@ func Run(ctx context.Context, version string) error {
 				sb.WriteString("\n")
 			}
 			return text(sb.String()), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "bus_roster", Description: "Muestra qué agentes, skills, comandos y reglas de la biblioteca tiene activos la persona, qué necesita cada uno y a quién entrega. Úsala antes de repartir trabajo entre agentes: asigna solo a los activos y, si falta un rol, pregunta a la persona."},
+		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			sel, err := library.LoadSelection()
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(library.RosterText(library.LoadCatalog(), sel, nil)), nil, nil
 		})
 
 	return s.Run(ctx, &mcp.StdioTransport{})
