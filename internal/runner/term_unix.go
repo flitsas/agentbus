@@ -11,7 +11,7 @@ import (
 	"golang.org/x/term"
 )
 
-func enableVT() func() { return func() {} }
+func EnableVT() func() { return func() {} }
 
 // watchResize propaga los cambios de tamaño de la terminal (SIGWINCH) al PTY.
 func watchResize(p pty.Pty, stop <-chan struct{}) {

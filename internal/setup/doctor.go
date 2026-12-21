@@ -111,7 +111,9 @@ func Doctor(version string) int {
 	}
 	info("%s (%s%s)", paths.Library(), origin, map[bool]string{true: ", repo git", false: ""}[library.IsGit()])
 	info("%d skills, %d agentes, %d enlaces en clientes", len(library.Skills()), len(library.Agents()), len(library.Status()))
-	if sel, err := library.LoadSelection(); err == nil && !sel.Everything() {
+	if sel, err := library.LoadSelection(); err != nil {
+		ok(false, "tu selección", err.Error()+" (elige de nuevo con `agentbus library select`)")
+	} else if !sel.Everything() {
 		cat := library.LoadCatalog()
 		active := sel.ActiveItems(cat)
 		info("tu selección: %d de %d elementos activos (`agentbus library list`)", len(active), len(cat.Items))
